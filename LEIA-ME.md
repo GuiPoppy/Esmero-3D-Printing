@@ -92,11 +92,12 @@ Os clientes veem o estado da encomenda sem conta, numa página separada do login
 **Ativar (uma vez):** no Supabase, abre **SQL Editor → New query**, cola o conteúdo de `supabase/tracking.sql` e carrega em **Run**.
 Este passo cria a tabela e gera um código único (`ESM-XXXX-XXXX`) para cada encomenda que já existe.
 Antes disso, em Definições aparece "Ainda não ativado".
+Se já o correste antes, volta a corrê-lo depois de atualizações: é seguro e converte os estados antigos para os novos.
 
 **No dia a dia:**
 - Ao criar uma encomenda, a app gera o código automaticamente. Os códigos nunca se repetem.
 - Abre a encomenda na página Pedidos. Na secção **Acompanhamento do cliente**, podes:
-  - mudar o **estado** (Encomenda recebida → Em produção → Acabamento → Pronta para entrega → Enviada → Entregue, ou Cancelada);
+  - mudar o **estado** (Encomenda recebida → Em fase de modelagem → Em produção → Acabamentos → Enviado → Recebido, ou Cancelada);
   - indicar uma **previsão de entrega**;
   - escrever uma **mensagem** para o cliente.
 - Para enviar o código, usa **Enviar ao cliente** (telemóvel) ou **Copiar link**. O link já leva o código e abre logo o estado.

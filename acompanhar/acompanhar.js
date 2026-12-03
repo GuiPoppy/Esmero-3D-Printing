@@ -9,16 +9,19 @@
   const fData = new Intl.DateTimeFormat('pt-PT', { day: '2-digit', month: '2-digit', year: 'numeric' });
   const fDataHora = new Intl.DateTimeFormat('pt-PT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   const fNum = new Intl.NumberFormat('pt-PT', { maximumFractionDigits: 2 });
-  const ETAPAS = ['Encomenda recebida', 'Em produção', 'Acabamento', 'Pronta para entrega', 'Enviada', 'Entregue'];
+  const ETAPAS = ['Encomenda recebida', 'Em fase de modelagem', 'Em produção', 'Acabamentos', 'Enviado', 'Recebido'];
   const DESCRICOES = {
-    'Encomenda recebida': 'Recebemos a sua encomenda e ela está na fila de produção.',
+    'Encomenda recebida': 'Recebemos a sua encomenda. Em breve começamos a trabalhar nela.',
+    'Em fase de modelagem': 'Estamos a preparar o modelo 3D e os ficheiros para impressão.',
     'Em produção': 'As suas peças estão a ser impressas.',
-    'Acabamento': 'Estamos a tratar dos acabamentos e do controlo de qualidade.',
-    'Pronta para entrega': 'A sua encomenda está pronta! Entraremos em contacto para a entrega.',
-    'Enviada': 'A sua encomenda já foi enviada.',
-    'Entregue': 'A encomenda foi entregue. Obrigado por escolher a Esmero!',
+    'Acabamentos': 'Estamos a tratar dos acabamentos e do controlo de qualidade.',
+    'Enviado': 'A sua encomenda está a caminho!',
+    'Recebido': 'A encomenda foi entregue. Obrigado por escolher a Esmero!',
     'Cancelada': 'Esta encomenda foi cancelada. Se tiver dúvidas, fale connosco.',
   };
+  // Nomes antigos dos estados → nomes atuais
+  const ANTIGOS = { 'Acabamento': 'Acabamentos', 'Pronta para entrega': 'Acabamentos', 'Enviada': 'Enviado', 'Entregue': 'Recebido' };
+  const atual = (e) => ANTIGOS[e] || e;
   const VISTO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
   // Normaliza o que o cliente escreve: "esm 7kq2xh9m" → "ESM-7KQ2-XH9M"
@@ -64,13 +67,15 @@
     return h.length ? h[h.length - 1].data : null;
   }
 
-  function desenhar(t) {
+  function desenhar(t0) {
+    const t = { ...t0, estado: atual(t0.estado), historico: (t0.historico || []).map((h) => ({ ...h, estado: atual(h.estado) })) };
     const el = $('#resultado');
     const cancelada = t.estado === 'Cancelada';
-    const usaEnviada = t.estado === 'Enviada' || (t.historico || []).some((h) => h.estado === 'Enviada');
-    const etapas = ETAPAS.filter((e) => e !== 'Enviada' || usaEnviada);
-    const atual = etapas.indexOf(t.estado);
-    const classe = cancelada ? 'cancelada' : t.estado === 'Entregue' ? 'entregue' : '';
+    // "Enviado" só aparece se a encomenda foi mesmo enviada (pode ser entregue em mão)
+    const usaEnviado = t.estado === 'Enviado' || t.historico.some((h) => h.estado === 'Enviado');
+    const etapas = ETAPAS.filter((e) => e !== 'Enviado' || usaEnviado);
+    const pos = etapas.indexOf(t.estado);
+    const classe = cancelada ? 'cancelada' : t.estado === 'Recebido' ? 'entregue' : '';
     const itens = (t.itens || []).filter((i) => i.descricao);
     el.innerHTML = `
       <div class="pub-cab"><span>Encomenda <b>${esc(t.pedido)}</b></span><span class="num">${esc(t.codigo)}</span></div>
@@ -80,15 +85,15 @@
         <div class="val">${esc(t.estado)}</div>
         <div class="sub">${esc(DESCRICOES[t.estado] || '')}</div>
       </div>
-      ${t.previsao && !cancelada && t.estado !== 'Entregue' ? `<div class="pub-previsao"><span>Previsão de entrega</span><span>${fData.format(new Date(t.previsao + 'T12:00:00'))}</span></div>` : ''}
+      ${t.previsao && !cancelada && t.estado !== 'Recebido' ? `<div class="pub-previsao"><span>Previsão de entrega</span><span>${fData.format(new Date(t.previsao + 'T12:00:00'))}</span></div>` : ''}
       ${t.nota ? `<div class="pub-nota"><span class="rot">Mensagem da Esmero</span><p>${esc(t.nota)}</p></div>` : ''}
       ${cancelada ? '' : `<section class="pub-bloco"><h2>Progresso</h2><ol class="etapas">
         ${etapas.map((e, i) => {
-          const estadoEtapa = i < atual ? 'feita' : i === atual ? 'atual' : '';
-          const d = i <= atual ? dataUltima(t.historico, e) : null;
+          const estadoEtapa = i < pos ? 'feita' : i === pos ? 'atual' : '';
+          const d = i <= pos ? dataUltima(t.historico, e) : null;
           const dv = d ? new Date(d) : null;
-          return `<li class="etapa ${estadoEtapa}" ${i === atual ? 'aria-current="step"' : ''}>
-            <span class="ponto">${i <= atual ? VISTO : ''}</span>
+          return `<li class="etapa ${estadoEtapa}" ${i === pos ? 'aria-current="step"' : ''}>
+            <span class="ponto">${i <= pos ? VISTO : ''}</span>
             <div><div class="nome">${esc(e)}</div>${dv && !isNaN(dv) ? `<div class="data">${fDataHora.format(dv)}</div>` : ''}</div></li>`;
         }).join('')}</ol></section>`}
       ${itens.length ? `<section class="pub-bloco"><h2>As suas peças</h2><ul class="pub-itens">

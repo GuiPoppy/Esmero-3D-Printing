@@ -65,7 +65,7 @@ insert into public.esmero_tracking (pedido, estado, cliente, itens, historico)
 select
   p.pedido,
   case
-    when bool_or(p.estado = 'Entregue') and bool_and(p.estado in ('Entregue', 'Recusado', 'Cancelado')) then 'Entregue'
+    when bool_or(p.estado = 'Entregue') and bool_and(p.estado in ('Entregue', 'Recusado', 'Cancelado')) then 'Recebido'
     when bool_and(p.estado in ('Recusado', 'Cancelado')) then 'Cancelada'
     when bool_or(p.estado = 'Em produção') then 'Em produção'
     else 'Encomenda recebida'
@@ -87,6 +87,18 @@ on conflict (pedido) do nothing;
 update public.esmero_tracking
 set historico = jsonb_build_array(jsonb_build_object('estado', estado, 'data', now()))
 where historico = '[]'::jsonb;
+
+-- 7) Estados novos: converte os nomes antigos (seguro correr várias vezes)
+--    Encomenda recebida → Em fase de modelagem → Em produção → Acabamentos → Enviado → Recebido (ou Cancelada)
+with mapa(antigo, novo) as (values
+  ('Acabamento', 'Acabamentos'), ('Pronta para entrega', 'Acabamentos'), ('Enviada', 'Enviado'), ('Entregue', 'Recebido'))
+update public.esmero_tracking t set
+  estado = coalesce((select m.novo from mapa m where m.antigo = t.estado), t.estado),
+  historico = (select coalesce(jsonb_agg(case when m.novo is null then x.h else jsonb_set(x.h, '{estado}', to_jsonb(m.novo)) end order by x.o), '[]'::jsonb)
+               from jsonb_array_elements(t.historico) with ordinality as x(h, o)
+               left join mapa m on m.antigo = x.h->>'estado')
+where t.estado in (select antigo from mapa)
+   or exists (select 1 from jsonb_array_elements(t.historico) e where e->>'estado' in (select antigo from mapa));
 
 -- Ver o resultado
 select pedido, codigo, estado from public.esmero_tracking order by pedido;

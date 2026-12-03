@@ -95,7 +95,7 @@
     S.db = await store.carregar();
     recalcular();
     try {
-      S.tracking = new Map((await store.carregarTracking()).map((t) => [t.pedido, t]));
+      S.tracking = new Map((await store.carregarTracking()).map((t) => [t.pedido, normTracking(t)]));
       S.trackingOk = true; S.trackingErro = '';
     } catch (e) {
       console.warn('Tracking indisponível', e);
@@ -105,12 +105,16 @@
   }
 
   // ---------- Tracking (acompanhamento pelos clientes) ----------
-  const ESTADOS_TRACKING = ['Encomenda recebida', 'Em produção', 'Acabamento', 'Pronta para entrega', 'Enviada', 'Entregue', 'Cancelada'];
+  const ESTADOS_TRACKING = ['Encomenda recebida', 'Em fase de modelagem', 'Em produção', 'Acabamentos', 'Enviado', 'Recebido', 'Cancelada'];
+  // Nomes antigos (antes da mudança de estados) → nomes atuais
+  const ESTADOS_ANTIGOS = { 'Acabamento': 'Acabamentos', 'Pronta para entrega': 'Acabamentos', 'Enviada': 'Enviado', 'Entregue': 'Recebido' };
+  const estadoAtual = (e) => ESTADOS_ANTIGOS[e] || e;
+  const normTracking = (t) => t && { ...t, estado: estadoAtual(t.estado) };
   // Estado público inicial a partir dos estados internos das linhas do pedido
   function estadoInicialTracking(linhas) {
     const est = linhas.map((l) => l.estado);
     const fechados = ['Entregue', 'Recusado', 'Cancelado'];
-    if (est.includes('Entregue') && est.every((e) => fechados.includes(e))) return 'Entregue';
+    if (est.includes('Entregue') && est.every((e) => fechados.includes(e))) return 'Recebido';
     if (est.every((e) => e === 'Recusado' || e === 'Cancelado')) return 'Cancelada';
     if (est.includes('Em produção')) return 'Em produção';
     return 'Encomenda recebida';
@@ -140,10 +144,10 @@
           if (!t) {
             const estado = estadoInicialTracking(linhas);
             const novo = await store.criarTracking({ pedido, estado, cliente, itens, historico: [{ estado, data: new Date().toISOString() }] });
-            S.tracking.set(pedido, novo);
+            S.tracking.set(pedido, normTracking(novo));
           } else if (assinaturaItens(t.itens) !== assinaturaItens(itens) || t.cliente !== cliente) {
             const at = await store.atualizarTracking(pedido, { itens, cliente });
-            if (at) S.tracking.set(pedido, at);
+            if (at) S.tracking.set(pedido, normTracking(at));
           }
         } catch (e) {
           console.error('Tracking', pedido, e);
@@ -269,8 +273,10 @@
   // ---------- Estrutura ----------
   const ROTAS = [
     ['dashboard', 'Dashboard'], ['pedidos', 'Pedidos'], ['clientes', 'Clientes'], ['orcamento', 'Orçamento rápido'],
-    ['impressora', 'Impressora'], ['materiais', 'Materiais'], ['despesas', 'Despesas'], ['definicoes', 'Definições'],
+    ['custos', 'Materiais e despesas'], ['definicoes', 'Definições'],
   ];
+  // Endereços antigos continuam a funcionar
+  const ROTAS_ANTIGAS = { materiais: 'custos', despesas: 'custos', impressora: 'dashboard' };
   // Navegação inferior (telemóvel): 4 atalhos + "Mais"
   const ICONES = {
     dashboard: '<path d="M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z"/>',
@@ -326,7 +332,8 @@
   }
 
   const rotaAtual = () => {
-    const r = (location.hash || '#dashboard').slice(1);
+    let r = (location.hash || '#dashboard').slice(1);
+    r = ROTAS_ANTIGAS[r] || r;
     return ROTAS.some(([k]) => k === r) ? r : 'dashboard';
   };
 
@@ -499,6 +506,8 @@
   VISTAS.dashboard = (v) => {
     const { de, ate } = S.periodo;
     const d = C.dashboard(S.db, S.calc, de, ate, hojeISO());
+    const m = C.manutencao(S.db, S.calc);
+    const i = C.impressora(S.db, S.calc, de, ate, hojeISO(), m);
     const ano = de.slice(0, 4);
     const mensal = C.mensal(S.calc, ano);
     const grupoTab = (titulo, lista) => {
@@ -513,35 +522,25 @@
       <div class="cab-pagina"><div><h1>Dashboard</h1><p>Só contam pedidos Aceite, Em produção ou Entregue (exceto as métricas de conversão).</p></div>
         <a class="btn" href="#pedidos" id="novo-dash">+ Novo pedido</a></div>
       ${seletorPeriodo()}
-      <section class="seccao" style="margin-top:0"><h3>Vendas</h3><div class="kpis">
-        ${kpi('Receita c/ IVA', eur(d.receitaCom), 'Faturado no período', 'destaque')}
-        ${kpi('Receita s/ IVA', eur(d.receita), 'Base para margens')}
-        ${kpi('Pedidos ganhos', num(d.ganhos), 'Pedidos distintos vendidos')}
-        ${kpi('Peças vendidas', num(d.pecas))}
-        ${kpi('Taxa de conversão', pct(d.conversao), 'Ganhos ÷ (ganhos + recusados)')}
-        ${kpi('Valor recusado', eur(d.recusadoValor), 'Propostas que o cliente recusou')}
+      <section class="seccao" style="margin-top:0"><h3>Resumo</h3><div class="kpis">
+        ${kpi('Receita c/ IVA', eur(d.receitaCom), `${eur(d.receita)} sem IVA`, 'destaque')}
+        ${kpi('Lucro líquido', eur(d.lucroLiquido), `Lucro bruto ${eur(d.lucro)} − despesas ${eur(d.despOp)}`, 'escuro')}
+        ${kpi('Margem média', pct(d.margem, 1), 'Lucro bruto ÷ receita s/ IVA')}
+        ${kpi('Pedidos ganhos', num(d.ganhos), `${num(d.pecas)} peças · conversão ${pct(d.conversao)}`)}
       </div></section>
-      <section class="seccao"><h3>Rentabilidade</h3><div class="kpis">
-        ${kpi('Lucro bruto', eur(d.lucro), 'Receita s/ IVA − custos − comissões', 'escuro')}
-        ${kpi('Margem média', pct(d.margem, 1), 'Lucro ÷ receita s/ IVA')}
-        ${kpi('Lucro médio por pedido', eur(d.lucroPedido))}
-        ${kpi('Lucro por hora de máquina', eur(d.lucroHora), '€ ganhos por hora a imprimir')}
-        ${kpi('Lucro por kg de filamento', eur(d.lucroKg))}
-        ${kpi('Despesas operacionais', eur(d.despOp), 'Página Despesas')}
-        ${kpi('Lucro líquido', eur(d.lucroLiquido), 'Lucro bruto − despesas operacionais', 'escuro')}
-        ${kpi('Custo de produção', eur(d.custo), 'Todos os custos das peças vendidas')}
-      </div></section>
-      <section class="seccao"><h3>Tesouraria e investimento</h3><div class="kpis">
-        ${kpi('Recebido', eur(d.recebido), 'Já pago pelos clientes')}
-        ${kpi('Falta receber', eur(d.faltaReceber), 'Vendas ainda não pagas', d.faltaReceber > 0 ? 'destaque' : '')}
-        ${kpi('% recebido', pct(d.pctRecebido, 1), 'Recebido ÷ receita c/ IVA')}
-        ${kpi('IVA a entregar', eur(d.ivaEntregar), '0 se isento')}
-        ${kpi('Investimento total', eur(d.investimento), 'Equipamento (todas as datas)')}
-        ${kpi('Investimento recuperado', pct(d.recuperadoPct, 1), '(Lucro + depreciação acumulados) ÷ investimento')}
-        ${kpi('Lucro médio mensal', eur(d.lucroMensal), 'No período escolhido')}
-        ${kpi('Payback restante', d.payback === null ? '—' : num(d.payback, 1) + ' meses', 'Ao ritmo atual')}
-        ${kpi('Clientes ativos', num(d.clientesAtivos), 'Com ≥ 1 pedido ganho')}
+      <section class="seccao"><h3>Dinheiro e investimento</h3><div class="kpis">
+        ${kpi('Falta receber', eur(d.faltaReceber), `Recebido: ${eur(d.recebido)}`, d.faltaReceber > 0 ? 'destaque' : '')}
         ${kpi('Pedidos em aberto', num(d.emAberto), 'Orçamento + Em produção')}
+        ${kpi('IVA a entregar', eur(d.ivaEntregar), '0 se isento')}
+        ${kpi('Payback restante', d.payback === null ? '—' : num(d.payback, 1) + ' meses', `${pct(d.recuperadoPct, 1)} do investimento recuperado`)}
+      </div></section>
+      <section class="seccao"><h3>Impressora</h3><div class="kpis">
+        ${kpi('Horas de impressão', num(i.horas, 1) + ' h', `${num(i.placas)} placas · ${num(i.falhadas)} falhadas`)}
+        ${kpi('Lucro por hora de máquina', eur(d.lucroHora), '€ ganhos por hora a imprimir')}
+        ${kpi('Taxa de falhas', pct(i.taxaFalhasReal, 1), `Prevista nos custos: ${pct(i.taxaFalhasParam)}`)}
+        ${kpi('Filamento consumido', num(i.filKg, 2) + ' kg', `Energia: ${num(i.kwh, 1)} kWh · ${eur(i.cEn)}`)}
+        ${kpi('Vida útil consumida', pct(i.vidaPct, 1), `${num(i.horasTotal, 1)} h de ${num(i.vidaUtil)} h (desde sempre)`)}
+        ${kpi('Manutenção em atraso', num(i.atraso), i.atraso ? 'Ver plano de manutenção abaixo' : 'Tudo em dia', i.atraso ? 'destaque' : '')}
       </div></section>
       <section class="seccao"><div class="cab-pagina" style="margin-bottom:8px"><h3>Evolução mensal ${ano}</h3>
         <button class="btn ghost peq" id="tog-tab">${S.verTabelaMensal ? 'Ver gráfico' : 'Ver tabela'}</button></div>
@@ -555,8 +554,10 @@
         <div><h3 style="margin-bottom:12px">Decomposição do custo</h3>${barrasH(d.custos)}</div>
         ${grupoTab('Por canal', d.porCanal)}
       </section>
-      <section class="seccao duas">${grupoTab('Por categoria', d.porCategoria)}${grupoTab('Por material', d.porMaterial)}</section>`;
+      <section class="seccao duas">${grupoTab('Por categoria', d.porCategoria)}${grupoTab('Por material', d.porMaterial)}</section>
+      ${secaoManutencao(m)}`;
     ligarPeriodo();
+    ligarManutencao(v, m);
     $('#tog-tab').onclick = () => { S.verTabelaMensal = !S.verTabelaMensal; render(); };
     $('#novo-dash').onclick = (e) => { e.preventDefault(); location.hash = '#pedidos'; setTimeout(() => editarPedido(null), 0); };
     if (!S.verTabelaMensal) ligarTooltipMensal(mensal);
@@ -657,7 +658,7 @@
     if (estado === t.estado && (previsao || null) === (t.previsao || null) && nota === (t.nota || '')) return;
     const historico = estado !== t.estado ? [...(t.historico || []), { estado, data: new Date().toISOString() }] : (t.historico || []);
     const at = await store.atualizarTracking(pedido, { estado, previsao, nota, historico });
-    if (at) S.tracking.set(pedido, at);
+    if (at) S.tracking.set(pedido, normTracking(at));
   }
 
   function editarPedido(linha, base) {
@@ -907,38 +908,11 @@
     { k: 'data', label: 'Data', tipo: 'date', obrigatorio: 1 }, { k: 'tarefa', label: 'Tarefa', tipo: 'select', ops: () => S.db.tarefa.map((t) => t.nome) },
     { k: 'custo', label: 'Custo (€)', tipo: 'number' }, { k: 'descricao', label: 'Descrição / peças trocadas', tipo: 'textarea', largo: 1 },
   ];
-  VISTAS.impressora = (v) => {
-    const { de, ate } = S.periodo;
-    const m = C.manutencao(S.db, S.calc);
-    const i = C.impressora(S.db, S.calc, de, ate, hojeISO(), m);
-    const mensal = C.mensal(S.calc, de.slice(0, 4));
+  // Manutenção da impressora (mostrada no fim do dashboard)
+  const registosManut = () => [...S.db.manutencao].sort((a, b) => String(b.data).localeCompare(String(a.data)));
+  function secaoManutencao(m) {
     const tagM = (e) => `<span class="tag ${e === 'OK' ? 'ok' : e === 'Em breve' ? 'aviso' : 'mau'}">${e}</span>`;
-    const registos = [...S.db.manutencao].sort((a, b) => String(b.data).localeCompare(String(a.data)));
-    v.innerHTML = `<div class="cab-pagina"><div><h1>Impressora</h1><p>Bambu Lab A1 Combo. Vida útil e manutenção usam todos os pedidos vendidos; o resto usa o período.</p></div></div>
-      ${seletorPeriodo()}
-      <section class="seccao" style="margin-top:0"><h3>Produção no período</h3><div class="kpis">
-        ${kpi('Horas de impressão', num(i.horas, 1) + ' h', 'Σ nº placas × tempo por placa', 'destaque')}
-        ${kpi('Horas de máquina (c/ falhas)', num(i.horasF, 1) + ' h')}
-        ${kpi('Placas impressas', num(i.placas), `${num(i.falhadas)} falhadas`)}
-        ${kpi('Taxa de falhas real', pct(i.taxaFalhasReal, 1), `Parametrizada: ${pct(i.taxaFalhasParam)}`)}
-        ${kpi('Peças produzidas', num(i.pecas))}
-        ${kpi('Tempo médio por placa', num(i.mediaPlaca, 1) + ' h', `${num(i.mediaPecaMin, 1)} min por peça`)}
-        ${kpi('Taxa de utilização', pct(i.utilizacao, 1), 'Horas usadas ÷ horas do período (até hoje)')}
-      </div></section>
-      <section class="seccao"><h3>Filamento e energia</h3><div class="kpis">
-        ${kpi('Filamento consumido', num(i.filKg, 2) + ' kg', 'Inclui placas falhadas')}
-        ${kpi('Throughput médio', num(i.throughput, 1) + ' g/h')}
-        ${kpi('Peso médio por peça', num(i.pesoPeca, 1) + ' g')}
-        ${kpi('Energia consumida', num(i.kwh, 2) + ' kWh', `${eur(i.cEn)} · ${eur(i.cEnHora)}/h`)}
-      </div></section>
-      <section class="seccao"><h3>Vida útil (desde sempre)</h3><div class="kpis">
-        ${kpi('Horas acumuladas', num(i.horasTotal, 1) + ' h', `de ${num(i.vidaUtil)} h de vida útil`, 'escuro')}
-        ${kpi('Vida útil consumida', pct(i.vidaPct, 1))}
-        ${kpi('Depreciação acumulada', eur(i.depAcum), `Valor contabilístico ${eur(i.valorContab)}`)}
-        ${kpi('Manutenção real', eur(i.custoManut), `${eur(i.manutHoraReal)}/h · parâmetro ${eur(i.manutHoraParam)}/h`)}
-        ${kpi('Tarefas em atraso', num(i.atraso), 'Ver plano abaixo', i.atraso ? 'destaque' : '')}
-      </div></section>
-      <section class="seccao"><div class="cab-pagina" style="margin-bottom:12px"><div><h3>Plano de manutenção</h3><p style="margin-top:6px">Por horas reais de impressão. Intervalos são sugestões — ajusta ao manual da Bambu Lab.</p></div>
+    return `<section class="seccao" id="manutencao"><div class="cab-pagina" style="margin-bottom:12px"><div><h3>Manutenção da impressora</h3><p style="margin-top:6px">Bambu Lab A1 Combo. Conta as horas reais de impressão desde sempre. Os intervalos são sugestões: ajusta-os ao manual da Bambu Lab.</p></div>
         <div class="acoes"><button class="btn ghost" id="nova-tarefa">+ Tarefa</button><button class="btn" id="novo-reg">+ Registar manutenção</button></div></div>
         ${tabela([
           { t: 'Tarefa', mob: 'titulo', f: (t) => `<b>${esc(t.nome)}</b>${t.notas ? `<br><span class="muted">${esc(t.notas)}</span>` : ''}` }, { t: 'Intervalo', n: 1, f: (t) => num(t.intervalo) + ' h' },
@@ -946,23 +920,15 @@
           { t: 'Faltam', n: 1, f: (t) => num(t.faltam, 1) + ' h' }, { t: 'Estado', f: (t) => tagM(t.estado) },
           { t: '', f: (t) => `<button class="btn ghost peq" data-feito="${esc(t.id)}">Feito hoje</button>` },
         ], m.tarefas, { clique: true }).replace('<div class="tabela-wrap">', '<div class="tabela-wrap" id="tab-tarefas">')}
-      </section>
-      <section class="seccao duas">
-        <div><h3 style="margin-bottom:12px">Registo de manutenção</h3>${tabela([
+        <h3 style="margin:32px 0 12px">Registo de manutenção</h3>${tabela([
           { t: 'Data', f: (r) => dataPT(r.data) }, { t: 'Tarefa', f: (r) => esc(r.tarefa) }, { t: 'Descrição', f: (r) => esc(r.descricao) }, { t: 'Custo', n: 1, f: (r) => eur(r.custo) },
           { t: 'Horas nessa data', n: 1, f: (r) => num(S.calc.filter((l) => l.c.venda && l.data && l.data <= r.data).reduce((s, l) => s + l.c.horasFalhas, 0), 1) },
-        ], registos, { clique: true, vazio: 'Ainda sem manutenções registadas.' }).replace('<div class="tabela-wrap">', '<div class="tabela-wrap" id="tab-registos">')}</div>
-        <div><h3 style="margin-bottom:12px">Produção mensal ${de.slice(0, 4)}</h3>${tabela([
-          { t: 'Mês', f: (x) => MESES[+x.mes.slice(5) - 1] }, { t: 'Horas', n: 1, f: (x) => num(x.horas, 1) }, { t: 'Placas', n: 1, f: (x) => x.placas },
-          { t: 'Filamento (kg)', n: 1, f: (x) => num(x.filKg, 2) }, { t: 'Energia (kWh)', n: 1, f: (x) => num(x.kwh, 1) },
-        ], mensal.filter((x) => x.horas || x.placas), { vazio: 'Sem produção neste ano.' })}
-        <h3 style="margin:24px 0 12px">Por material</h3>${tabela([
-          { t: 'Material', f: (x) => esc(x.nome) }, { t: 'Filamento (kg)', n: 1, f: (x) => num(x.kg, 2) }, { t: 'Horas', n: 1, f: (x) => num(x.horas, 1) },
-          { t: 'Placas', n: 1, f: (x) => x.placas }, { t: 'Custo filamento', n: 1, f: (x) => eur(x.custo) },
-        ], i.porMaterial.filter((x) => x.linhas))}</div>
+        ], registosManut(), { clique: true, vazio: 'Ainda sem manutenções registadas.' }).replace('<div class="tabela-wrap">', '<div class="tabela-wrap" id="tab-registos">')}
       </section>`;
-    ligarPeriodo();
-    const tabTarefas = $('#tab-tarefas'), tabReg = $('#tab-registos');
+  }
+  function ligarManutencao(v, m) {
+    const registos = registosManut();
+    const tabTarefas = $('#tab-tarefas', v), tabReg = $('#tab-registos', v);
     if (tabTarefas) ligarCliques(tabTarefas, m.tarefas, (t) => editarRegisto({ tipo: 'tarefa', titulo: t.nome, campos: camposTarefa(), rec: S.db.tarefa.find((x) => x.id === t.id), descricao: `a tarefa "${t.nome}"` }));
     if (tabReg) ligarCliques(tabReg, registos, (r) => editarRegisto({ tipo: 'manutencao', titulo: 'Manutenção', campos: camposManut(), rec: r, descricao: 'este registo de manutenção' }));
     $$('[data-feito]', v).forEach((b) => b.onclick = async (e) => {
@@ -970,9 +936,9 @@
       const t = S.db.tarefa.find((x) => x.id === b.dataset.feito);
       await guardar('manutencao', { id: store.novoId('R'), data: hojeISO(), tarefa: t.nome, descricao: '', custo: 0 });
     });
-    $('#nova-tarefa').onclick = () => editarRegisto({ tipo: 'tarefa', titulo: 'Nova tarefa', novo: 1, campos: camposTarefa(), rec: { id: store.novoId('T'), intervalo: 100 } });
-    $('#novo-reg').onclick = () => editarRegisto({ tipo: 'manutencao', titulo: 'Registar manutenção', novo: 1, campos: camposManut(), rec: { id: store.novoId('R'), data: hojeISO(), tarefa: (S.db.tarefa[0] || {}).nome, custo: 0 } });
-  };
+    $('#nova-tarefa', v).onclick = () => editarRegisto({ tipo: 'tarefa', titulo: 'Nova tarefa', novo: 1, campos: camposTarefa(), rec: { id: store.novoId('T'), intervalo: 100 } });
+    $('#novo-reg', v).onclick = () => editarRegisto({ tipo: 'manutencao', titulo: 'Registar manutenção', novo: 1, campos: camposManut(), rec: { id: store.novoId('R'), data: hojeISO(), tarefa: (S.db.tarefa[0] || {}).nome, custo: 0 } });
+  }
 
   // ---------- Materiais e compras ----------
   const camposMaterial = () => [{ k: 'nome', label: 'Material', tipo: 'text', obrigatorio: 1 }, { k: 'precoRef', label: 'Preço referência (€/kg)', tipo: 'number', ajuda: 'Usado só sem compras registadas' }, { k: 'stockMin', label: 'Stock mínimo alerta (g)', tipo: 'number' }, { k: 'notas', label: 'Notas', tipo: 'text' }];
@@ -981,49 +947,55 @@
     { k: 'marca', label: 'Marca', tipo: 'text' }, { k: 'cor', label: 'Cor', tipo: 'text' }, { k: 'pesoBobine', label: 'Peso por bobine (g)', tipo: 'number' },
     { k: 'bobines', label: 'Nº bobines', tipo: 'number' }, { k: 'precoTotal', label: 'Preço total pago (€)', tipo: 'number', ajuda: 'Inclui portes' }, { k: 'fornecedor', label: 'Fornecedor', tipo: 'text' },
   ];
-  VISTAS.materiais = (v) => {
-    const mats = C.materiais(S.db, S.calc, hojeISO());
-    const compras = [...S.db.compra].sort((a, b) => String(b.data).localeCompare(String(a.data)));
-    const tagA = (a) => `<span class="tag ${a === 'OK' ? 'ok' : a === 'Stock baixo' ? 'mau' : 'aviso'}">${a}</span>`;
-    v.innerHTML = `<div class="cab-pagina"><div><h1>Materiais e filamento</h1><p>Stock = comprado − consumido em pedidos vendidos. Com compras registadas, o custo do filamento é a média do que realmente pagaste.</p></div>
-      <div class="acoes"><button class="btn ghost" id="novo-mat">+ Material</button><button class="btn" id="nova-compra">+ Compra de filamento</button></div></div>
-      ${tabela([
-        { t: 'Material', mob: 'titulo', f: (m) => `<b>${esc(m.nome)}</b>` }, { t: 'Comprado', n: 1, f: (m) => num(m.comprado) + ' g' }, { t: 'Gasto', n: 1, f: (m) => eur(m.gasto) },
-        { t: '€/kg médio', n: 1, f: (m) => m.medio === null ? '<span class="muted">sem compras</span>' : num(m.medio, 2) }, { t: '€/kg em uso', n: 1, f: (m) => num(m.emUso, 2) },
-        { t: 'Consumido', n: 1, f: (m) => num(m.consumido) + ' g' }, { t: 'Stock', n: 1, f: (m) => `<b>${num(m.stock)} g</b>` }, { t: 'Alerta', f: (m) => tagA(m.alerta) }, { t: 'Linhas', n: 1, f: (m) => m.linhas },
-      ], mats, { clique: true }).replace('<div class="tabela-wrap">', '<div class="tabela-wrap" id="tab-mats">')}
-      <section class="seccao"><h3 style="margin-bottom:12px">Compras de filamento</h3>${tabela([
-        { t: 'Data', f: (c) => dataPT(c.data) }, { t: 'Material', f: (c) => esc(c.material) }, { t: 'Marca / cor', f: (c) => esc([c.marca, c.cor].filter(Boolean).join(' · ')) },
-        { t: 'Bobines', n: 1, f: (c) => `${num(c.bobines)} × ${num(c.pesoBobine)} g` }, { t: 'Total', n: 1, f: (c) => num(C.N(c.bobines) * C.N(c.pesoBobine)) + ' g' },
-        { t: 'Preço pago', n: 1, f: (c) => eur(c.precoTotal) }, { t: '€/kg', n: 1, f: (c) => { const g = C.N(c.bobines) * C.N(c.pesoBobine); return g ? num(C.N(c.precoTotal) / (g / 1000), 2) : '—'; } },
-        { t: 'Fornecedor', f: (c) => esc(c.fornecedor) },
-      ], compras, { clique: true, vazio: 'Ainda sem compras registadas.' }).replace('<div class="tabela-wrap">', '<div class="tabela-wrap" id="tab-compras">')}</section>`;
-    const t1 = $('#tab-mats'), t2 = $('#tab-compras');
-    if (t1) ligarCliques(t1, mats, (m) => editarRegisto({ tipo: 'material', titulo: m.nome, campos: camposMaterial(), rec: S.db.material.find((x) => x.id === m.id), descricao: `o material "${m.nome}"` }));
-    if (t2) ligarCliques(t2, compras, (c) => editarRegisto({ tipo: 'compra', titulo: 'Compra de filamento', campos: camposCompra(), rec: c, descricao: 'esta compra' }));
-    $('#novo-mat').onclick = () => editarRegisto({ tipo: 'material', titulo: 'Novo material', novo: 1, campos: camposMaterial(), rec: { id: store.novoId('M'), precoRef: 18, stockMin: 350 } });
-    $('#nova-compra').onclick = () => editarRegisto({ tipo: 'compra', titulo: 'Nova compra de filamento', novo: 1, campos: camposCompra(), rec: { id: store.novoId('F'), data: hojeISO(), material: (S.db.material[0] || {}).nome, pesoBobine: 1000, bobines: 1 } });
-  };
-
-  // ---------- Despesas ----------
   const camposDespesa = () => [
     { k: 'data', label: 'Data', tipo: 'date', obrigatorio: 1 }, { k: 'descricao', label: 'Descrição', tipo: 'text', obrigatorio: 1 },
     { k: 'categoria', label: 'Categoria', tipo: 'select', ops: () => L().categoriasDespesa }, { k: 'tipo', label: 'Tipo', tipo: 'select', ops: () => L().tiposDespesa },
     { k: 'valor', label: 'Valor (€)', tipo: 'number' }, { k: 'notas', label: 'Notas', tipo: 'text' },
   ];
-  VISTAS.despesas = (v) => {
-    const lista = [...S.db.despesa].sort((a, b) => String(b.data).localeCompare(String(a.data)));
-    const inv = lista.filter((d) => d.tipo === 'Investimento').reduce((s, d) => s + C.N(d.valor), 0);
-    const op = lista.filter((d) => d.tipo === 'Despesa operacional').reduce((s, d) => s + C.N(d.valor), 0);
-    v.innerHTML = `<div class="cab-pagina"><div><h1>Investimentos e despesas</h1><p>Investimento = equipamento que se paga ao longo do tempo (entra no custo via depreciação). Despesa operacional = sai do lucro do mês.</p></div>
-      <button class="btn" id="nova">+ Nova despesa</button></div>
-      <div class="kpis" style="margin-bottom:32px">${kpi('Investimento total', eur(inv), '', 'escuro')}${kpi('Despesas operacionais', eur(op), 'Todas as datas')}</div>
+  VISTAS.custos = (v) => {
+    const mats = C.materiais(S.db, S.calc, hojeISO());
+    const compras = [...S.db.compra].sort((a, b) => String(b.data).localeCompare(String(a.data)));
+    const despesas = [...S.db.despesa].sort((a, b) => String(b.data).localeCompare(String(a.data)));
+    const inv = despesas.filter((d) => d.tipo === 'Investimento').reduce((s, d) => s + C.N(d.valor), 0);
+    const op = despesas.filter((d) => d.tipo === 'Despesa operacional').reduce((s, d) => s + C.N(d.valor), 0);
+    const gastoFil = compras.reduce((s, c) => s + C.N(c.precoTotal), 0);
+    const stockKg = mats.reduce((s, m) => s + Math.max(0, C.N(m.stock)), 0) / 1000;
+    const baixos = mats.filter((m) => m.alerta === 'Stock baixo').length;
+    const tagA = (a) => `<span class="tag ${a === 'OK' ? 'ok' : a === 'Stock baixo' ? 'mau' : 'aviso'}">${a}</span>`;
+    v.innerHTML = `<div class="cab-pagina"><div><h1>Materiais e despesas</h1><p>Tudo o que a Esmero gasta: filamento, equipamento e despesas do dia a dia.</p></div>
+      <div class="acoes"><button class="btn ghost" id="nova-compra">+ Compra de filamento</button><button class="btn" id="nova-desp">+ Despesa</button></div></div>
+      <div class="kpis">
+        ${kpi('Investimento total', eur(inv), 'Equipamento (paga-se com a depreciação)', 'escuro')}
+        ${kpi('Despesas operacionais', eur(op), 'Saem do lucro (todas as datas)')}
+        ${kpi('Gasto em filamento', eur(gastoFil), `${num(compras.length)} compra(s) registada(s)`)}
+        ${kpi('Filamento em stock', num(stockKg, 2) + ' kg', baixos ? `${baixos} material(is) com stock baixo` : 'Sem alertas de stock', baixos ? 'destaque' : '')}
+      </div>
+      <section class="seccao"><div class="cab-pagina" style="margin-bottom:12px"><div><h3>Materiais e stock</h3><p style="margin-top:6px">Stock = comprado − consumido em pedidos vendidos. Com compras registadas, o custo do filamento é a média do que realmente pagaste.</p></div>
+        <button class="btn ghost" id="novo-mat">+ Material</button></div>
       ${tabela([
+        { t: 'Material', mob: 'titulo', f: (m) => `<b>${esc(m.nome)}</b>` }, { t: 'Comprado', n: 1, f: (m) => num(m.comprado) + ' g' }, { t: 'Gasto', n: 1, f: (m) => eur(m.gasto) },
+        { t: '€/kg médio', n: 1, f: (m) => m.medio === null ? '<span class="muted">sem compras</span>' : num(m.medio, 2) }, { t: '€/kg em uso', n: 1, f: (m) => num(m.emUso, 2) },
+        { t: 'Consumido', n: 1, f: (m) => num(m.consumido) + ' g' }, { t: 'Stock', n: 1, f: (m) => `<b>${num(m.stock)} g</b>` }, { t: 'Alerta', f: (m) => tagA(m.alerta) }, { t: 'Linhas', n: 1, f: (m) => m.linhas },
+      ], mats, { clique: true }).replace('<div class="tabela-wrap">', '<div class="tabela-wrap" id="tab-mats">')}</section>
+      <section class="seccao"><h3 style="margin-bottom:12px">Compras de filamento</h3>${tabela([
+        { t: 'Data', f: (c) => dataPT(c.data) }, { t: 'Material', f: (c) => esc(c.material) }, { t: 'Marca / cor', f: (c) => esc([c.marca, c.cor].filter(Boolean).join(' · ')) },
+        { t: 'Bobines', n: 1, f: (c) => `${num(c.bobines)} × ${num(c.pesoBobine)} g` }, { t: 'Total', n: 1, f: (c) => num(C.N(c.bobines) * C.N(c.pesoBobine)) + ' g' },
+        { t: 'Preço pago', n: 1, f: (c) => eur(c.precoTotal) }, { t: '€/kg', n: 1, f: (c) => { const g = C.N(c.bobines) * C.N(c.pesoBobine); return g ? num(C.N(c.precoTotal) / (g / 1000), 2) : '—'; } },
+        { t: 'Fornecedor', f: (c) => esc(c.fornecedor) },
+      ], compras, { clique: true, vazio: 'Ainda sem compras registadas.' }).replace('<div class="tabela-wrap">', '<div class="tabela-wrap" id="tab-compras">')}</section>
+      <section class="seccao"><h3 style="margin-bottom:6px">Investimentos e despesas</h3>
+        <p style="margin-bottom:12px">Investimento = equipamento que se paga ao longo do tempo (entra no custo via depreciação). Despesa operacional = sai do lucro do mês.</p>
+        ${tabela([
         { t: 'Data', f: (d) => dataPT(d.data) }, { t: 'Descrição', mob: 'titulo', f: (d) => `<b>${esc(d.descricao)}</b>${d.notas ? `<br><span class="muted">${esc(d.notas)}</span>` : ''}` },
         { t: 'Categoria', f: (d) => esc(d.categoria) }, { t: 'Tipo', f: (d) => `<span class="tag ${d.tipo === 'Investimento' ? 'escuro' : 'neutro'}">${esc(d.tipo)}</span>` }, { t: 'Valor', n: 1, f: (d) => eur(d.valor) },
-      ], lista, { clique: true, vazio: 'Sem despesas registadas.' })}`;
-    ligarCliques(v, lista, (d) => editarRegisto({ tipo: 'despesa', titulo: d.descricao, campos: camposDespesa(), rec: d, descricao: `a despesa "${d.descricao}"` }));
-    $('#nova').onclick = () => editarRegisto({ tipo: 'despesa', titulo: 'Nova despesa', novo: 1, campos: camposDespesa(), rec: { id: store.novoId('D'), data: hojeISO(), tipo: 'Despesa operacional', categoria: 'Outros' } });
+      ], despesas, { clique: true, vazio: 'Sem despesas registadas.' }).replace('<div class="tabela-wrap">', '<div class="tabela-wrap" id="tab-desp">')}</section>`;
+    const t1 = $('#tab-mats'), t2 = $('#tab-compras'), t3 = $('#tab-desp');
+    if (t1) ligarCliques(t1, mats, (m) => editarRegisto({ tipo: 'material', titulo: m.nome, campos: camposMaterial(), rec: S.db.material.find((x) => x.id === m.id), descricao: `o material "${m.nome}"` }));
+    if (t2) ligarCliques(t2, compras, (c) => editarRegisto({ tipo: 'compra', titulo: 'Compra de filamento', campos: camposCompra(), rec: c, descricao: 'esta compra' }));
+    if (t3) ligarCliques(t3, despesas, (d) => editarRegisto({ tipo: 'despesa', titulo: d.descricao, campos: camposDespesa(), rec: d, descricao: `a despesa "${d.descricao}"` }));
+    $('#novo-mat').onclick = () => editarRegisto({ tipo: 'material', titulo: 'Novo material', novo: 1, campos: camposMaterial(), rec: { id: store.novoId('M'), precoRef: 18, stockMin: 350 } });
+    $('#nova-compra').onclick = () => editarRegisto({ tipo: 'compra', titulo: 'Nova compra de filamento', novo: 1, campos: camposCompra(), rec: { id: store.novoId('F'), data: hojeISO(), material: (S.db.material[0] || {}).nome, pesoBobine: 1000, bobines: 1 } });
+    $('#nova-desp').onclick = () => editarRegisto({ tipo: 'despesa', titulo: 'Nova despesa', novo: 1, campos: camposDespesa(), rec: { id: store.novoId('D'), data: hojeISO(), tipo: 'Despesa operacional', categoria: 'Outros' } });
   };
 
   // ---------- Definições ----------
