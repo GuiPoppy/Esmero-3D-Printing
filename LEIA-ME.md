@@ -1,0 +1,104 @@
+# Esmero 3D Printing — app de gestão
+
+Esta app substitui o Excel `Gestao_Impressao3D_BambuA1.xlsx`. Tem dashboard, pedidos, clientes, orçamento rápido, impressora e manutenção, materiais, despesas e definições.
+Todos os cálculos (custo, preço proposto, lucro, pagamentos, KPIs) reproduzem as fórmulas do Excel e dão os mesmos valores.
+
+- **Site:** ficheiros estáticos (HTML, CSS e JS, sem compilação), alojados de graça no GitHub Pages.
+- **Dados partilhados:** Supabase (gratuito). Tu e a tua namorada entram com email e palavra-passe e veem as mesmas alterações em tempo real.
+- **Sem Supabase configurado**, a app funciona em *modo local*: os dados ficam só no browser onde a abres.
+
+> **Privacidade:** o GitHub Pages gratuito obriga a que o repositório seja público. Por isso, os dados do negócio
+> (`js/seed.js` e a pasta `privado/`) estão no `.gitignore` e **nunca** vão para o GitHub.
+> Os dados ficam só no Supabase, protegidos por login. Só os emails da tabela `membros` podem lê-los.
+
+---
+
+## Porque é que o Supabase "desativou" o teu projeto
+
+No plano gratuito, o Supabase **pausa o projeto ao fim de 7 dias sem atividade**. Os dados não se perdem.
+Para o reativar: entra em <https://supabase.com/dashboard>, abre o projeto e carrega em **Restore project**. Isto funciona até 90 dias depois da pausa; depois disso, cria um projeto novo.
+
+Para que não volte a acontecer, este repositório inclui o ficheiro `.github/workflows/keepalive.yml`. É uma tarefa automática do GitHub que faz um pedido à base de dados a cada 3 dias (ver passo 6).
+
+---
+
+## Configuração (uma vez, cerca de 20 minutos)
+
+### 1. Projeto Supabase
+1. Em <https://supabase.com/dashboard>, reativa o projeto antigo ou cria um novo (região *West EU*).
+2. Vai a **SQL Editor → New query**, cola o conteúdo de `supabase/schema.sql` e troca os dois emails de exemplo pelos vossos.
+3. Carrega em **Run**.
+
+### 2. Contas de acesso
+1. Vai a **Authentication → Sign In / Providers** e desliga **Allow new users to sign up**. Assim ninguém consegue criar conta sozinho.
+2. Vai a **Authentication → Users → Add user → Create new user**. Cria o teu utilizador e o da tua namorada, com email e palavra-passe, e marca **Auto Confirm User**.
+   Os emails têm de ser os mesmos que puseste na tabela `membros`.
+
+### 3. Ligar a app ao Supabase
+1. Copia o **Project URL** (Project Settings → Data API, ou botão **Connect**) e, em **Project Settings → API Keys**, a **Publishable key** (`sb_publishable_…`). **Nunca** uses a *Secret key* (`sb_secret_…`) na app nem no GitHub.
+2. Cola os dois em `js/config.js`:
+   ```js
+   window.ESMERO_CONFIG = {
+     SUPABASE_URL: 'https://xxxx.supabase.co',
+     SUPABASE_ANON_KEY: 'sb_publishable_...',
+   };
+   ```
+   A chave *publishable* foi feita para ser pública: sem login e sem estar em `membros`, não dá acesso a nada.
+
+### 4. Publicar no GitHub Pages
+1. Cria um repositório novo no GitHub, por exemplo `esmero-app` (público).
+2. Envia esta pasta para lá. Os dados privados ficam de fora graças ao `.gitignore`:
+   ```powershell
+   cd C:\Code\esmero-app
+   git init -b main
+   git add .
+   git commit -m "App Esmero"
+   git remote add origin https://github.com/<o-teu-utilizador>/esmero-app.git
+   git push -u origin main
+   ```
+3. No GitHub, vai a **Settings → Pages → Source** e escolhe **GitHub Actions**. Uns minutos depois, o site fica em
+   `https://<o-teu-utilizador>.github.io/esmero-app/`.
+4. No Supabase, vai a **Authentication → URL Configuration** e põe esse endereço em **Site URL**. É necessário para o botão "Esqueci-me da palavra-passe" funcionar.
+
+### 5. Importar os dados do Excel
+1. Abre o site e entra com a tua conta.
+2. Como a base de dados está vazia, a app abre as **Definições**.
+3. Carrega em **Importar cópia (JSON)** e escolhe `privado/esmero-dados-excel.json` (está no teu PC, nesta pasta).
+
+### 6. Manter o Supabase ativo
+No GitHub, vai a **Settings → Secrets and variables → Actions → New repository secret** e cria dois segredos:
+- `SUPABASE_URL`: o Project URL
+- `SUPABASE_ANON_KEY`: a Publishable key (`sb_publishable_…`)
+
+Para testar, vai a **Actions → Manter Supabase ativo → Run workflow**.
+
+### 7. Partilhar com a tua namorada
+Envia-lhe o link do site. Ela entra com o email e a palavra-passe que criaste no passo 2 e pode mudá-la em "Esqueci-me da palavra-passe".
+No telemóvel, pode abrir o site e usar **Adicionar ao ecrã principal**. A app fica com o ícone da Esmero.
+
+---
+
+## Usar no dia a dia
+- **Novo pedido:** botão amarelo na página Pedidos. Preenche com os dados do Bambu Studio; o custo, o preço proposto e o lucro aparecem enquanto escreves.
+  Para um pedido com várias peças, abre uma linha e carrega em **+ Outra peça neste pedido**.
+- **Pagamentos:** em cada linha, escolhe *Pago? = Sim / Não / Parcial*. No caso Parcial, indica o valor já pago.
+- **Mudar custos (energia, IVA, embalagem…):** em Definições, acrescenta uma **nova linha de parâmetros** com a data a partir da qual vale. Não alteres as linhas antigas: assim, os pedidos antigos mantêm os custos da altura.
+- **Cópias de segurança:** em Definições → **Exportar cópia (JSON)**. Convém fazê-lo de vez em quando.
+
+## Testar no computador sem publicar
+```powershell
+python -m http.server 5173 --directory C:\Code\esmero-app
+```
+Depois abre <http://localhost:5173>. Com `js/config.js` vazio, a app funciona em modo local com os dados do Excel.
+
+## Ficheiros
+| Ficheiro | Para que serve |
+|---|---|
+| `index.html` | Página e ecrã de carregamento com o logo |
+| `css/app.css` | Estilo "Pragmatic": branco, amarelo `#FFE202`, quase-preto, cantos retos |
+| `js/calc.js` | Todas as fórmulas do Excel |
+| `js/store.js` | Guardar e ler dados (Supabase ou modo local) |
+| `js/app.js` | Ecrãs da aplicação |
+| `js/config.js` | Ligação ao Supabase |
+| `supabase/schema.sql` | Tabelas e regras de segurança |
+| `js/seed.js`, `privado/` | Dados do Excel: **só locais, não publicados** |

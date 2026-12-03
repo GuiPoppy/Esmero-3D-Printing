@@ -1,0 +1,4 @@
+# Dados privados do negócio — NUNCA publicar (o repositório do GitHub Pages é público)
+js/seed.js
+privado/
+*.xlsx
