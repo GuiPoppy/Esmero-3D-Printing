@@ -34,7 +34,7 @@
     t.textContent = msg;
     t.className = 'visivel' + (erro ? ' erro' : '');
     clearTimeout(toast._t);
-    toast._t = setTimeout(() => (t.className = ''), 2600);
+    toast._t = setTimeout(() => (t.className = ''), erro ? 7000 : 2600);
   }
 
   // ---------- Tema claro / escuro ----------
@@ -79,6 +79,15 @@
     setTimeout(() => s.remove(), 400);
   }
 
+  // Traduz erros do Supabase para algo acionável
+  function erroAmigavel(e) {
+    const m = (e && e.message) || String(e);
+    if (/row-level security|permission denied/i.test(m)) {
+      return `O teu email (${S.sessao?.email || '?'}) não está autorizado. Adiciona-o à tabela "membros" no Supabase (ver LEIA-ME).`;
+    }
+    return m;
+  }
+
   // ---------- Dados ----------
   function recalcular() { S.calc = C.calcularPedidos(S.db); }
 
@@ -96,7 +105,7 @@
       return true;
     } catch (e) {
       console.error(e);
-      toast('Erro ao guardar: ' + (e.message || e), true);
+      toast('Erro ao guardar: ' + erroAmigavel(e), true);
       return false;
     }
   }
@@ -110,7 +119,7 @@
       toast('Apagado');
       return true;
     } catch (e) {
-      toast('Erro ao apagar: ' + (e.message || e), true);
+      toast('Erro ao apagar: ' + erroAmigavel(e), true);
       return false;
     }
   }
@@ -872,7 +881,7 @@
         if (!confirm(`Importar ${dados.pedido.length} linhas de pedido e restantes dados? Registos com o mesmo ID serão substituídos.`)) return;
         await store.importarTudo(dados);
         await carregar(); render(); toast('Cópia importada');
-      } catch (err) { toast('Erro ao importar: ' + err.message, true); }
+      } catch (err) { toast('Erro ao importar: ' + erroAmigavel(err), true); }
     };
     if ($('#repor')) $('#repor').onclick = async () => {
       if (!confirm('Repor os dados originais importados do Excel? Os registos com os mesmos IDs voltam aos valores do Excel (os novos registos mantêm-se).')) return;
