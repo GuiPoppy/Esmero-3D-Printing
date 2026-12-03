@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Página não encontrada — Esmero 3D Printing</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#FAF8F3">
+  <script>
+    // O GitHub Pages mostra esta página em qualquer endereço inexistente (até em subpastas),
+    // por isso os caminhos partem sempre da raiz do site.
+    // Se o repositório mudar de nome ou o site passar a ter domínio próprio, atualizar a pasta abaixo.
+    (function () {
+      var raiz = location.hostname.endsWith('github.io') ? '/Esmero-3D-Printing/' : '/';
+      document.write('<base href="' + raiz + '">');
+      var t = null;
+      try { t = localStorage.getItem('esmero-tema'); } catch (e) {}
+      if (t !== 'claro' && t !== 'escuro') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'escuro' : 'claro';
+      document.documentElement.dataset.tema = t;
+      document.querySelector('meta[name=theme-color]').content = t === 'escuro' ? '#1C1712' : '#FAF8F3';
+    })();
+  </script>
+  <link rel="icon" type="image/png" href="img/icon-192.png">
+  <link rel="apple-touch-icon" href="img/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Gothic+A1:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="acompanhar/acompanhar.css">
+  <style>
+    .nf { flex: 1; width: 100%; max-width: 640px; margin: 0 auto; padding: 64px 24px; display: flex; flex-direction: column; justify-content: center; }
+    .nf-codigo { font-size: clamp(88px, 22vw, 160px); font-weight: 800; line-height: .9; letter-spacing: -.04em; color: var(--brand); font-variant-numeric: tabular-nums; }
+    :root[data-tema="escuro"] .nf-codigo { color: var(--brand-strong); }
+    .nf h1 { font-size: 30px; margin: 16px 0 8px; }
+    .nf p { max-width: 46ch; }
+    .nf-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 32px; }
+    .nf-ajuda { margin-top: 40px; padding: 20px; background: var(--surface-2); }
+    .nf-ajuda b { color: var(--ink); }
+    @media (max-width: 560px) {
+      .nf { padding: 40px 16px; }
+      .nf h1 { font-size: 24px; }
+      .nf-acoes .btn { flex: 1 1 100%; justify-content: center; }
+    }
+  </style>
+</head>
+<body class="publico">
+  <header class="pub-topo">
+    <a class="marca" href="./"><img src="img/icon-192.png" alt=""><span><b>ESMERO</b><small>3D Printing</small></span></a>
+  </header>
+
+  <main class="nf">
+    <div class="nf-codigo" aria-hidden="true">404</div>
+    <h1>Esta página não existe</h1>
+    <p>O endereço pode estar incompleto ou a página mudou de sítio. Nada de grave: escolha para onde quer ir.</p>
+    <div class="nf-acoes">
+      <a class="btn" href="acompanhar/">Acompanhar a minha encomenda</a>
+      <a class="btn ghost" href="./">Entrar na app da Esmero</a>
+    </div>
+    <div class="nf-ajuda">
+      <b>Tem um código de acompanhamento?</b>
+      <p style="margin-top:6px">Os códigos têm o formato <span class="num">ESM-XXXX-XXXX</span>. Introduza-o na página de acompanhamento para ver o estado da sua encomenda.</p>
+    </div>
+  </main>
+
+  <footer class="pub-rodape">Esmero 3D Printing · Refúgio para leitoras</footer>
+</body>
+</html>
