@@ -1091,7 +1091,7 @@
   // ---------- Login (modo Supabase) ----------
   function renderLogin(msg) {
     $('#app').innerHTML = `<div class="login">
-      ${botaoTema()}<div class="arte"><img src="img/logo.png" alt="Esmero — refúgio para leitoras"></div>
+      ${botaoTema()}<div class="arte"><img src="img/logo.png" alt="Esmero 3D Printing"></div>
       <form class="form" id="login-form">
         <h1>Entrar</h1><p>Gestão da Esmero 3D Printing. Só contas autorizadas.</p>
         <div class="campo"><label for="email">Email</label><input id="email" type="email" autocomplete="username" required></div>
