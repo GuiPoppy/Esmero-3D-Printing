@@ -236,7 +236,7 @@
     };
     return `<div class="legenda"><span><i style="background:var(--serie-1)"></i>Receita s/ IVA</span><span><i style="background:var(--serie-2)"></i>Lucro</span></div>
       <div class="grafico" id="graf-mensal"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Receita e lucro por mês">
-      <g class="grade">${linhasGrade.map((v) => `<line x1="${mL}" x2="${W - mR}" y1="${y(v)}" y2="${y(v)}" ${v === 0 ? 'style="stroke:#BDBDB7"' : ''}/>`).join('')}</g>
+      <g class="grade">${linhasGrade.map((v) => `<line x1="${mL}" x2="${W - mR}" y1="${y(v)}" y2="${y(v)}" ${v === 0 ? 'style="stroke:#BFB4A0"' : ''}/>`).join('')}</g>
       <g class="eixo">${linhasGrade.map((v) => `<text x="${mL - 8}" y="${y(v) + 4}" text-anchor="end">${num(v)} €</text>`).join('')}
         ${dados.map((d, i) => `<text x="${mL + banda * i + banda / 2}" y="${H - 8}" text-anchor="middle">${MESES[i]}</text>`).join('')}</g>
       ${dados.map((d, i) => { const cx = mL + banda * i + banda / 2; return barra(cx - bw - 1, d.receita, 'var(--serie-1)') + barra(cx + 1, d.lucro, 'var(--serie-2)'); }).join('')}
@@ -260,7 +260,7 @@
         tip.hidden = false;
         const x = Math.min(e.clientX + 14, window.innerWidth - 200);
         tip.style.left = x + 'px'; tip.style.top = e.clientY + 14 + 'px';
-        r.setAttribute('fill', 'rgba(20,20,20,.04)');
+        r.setAttribute('fill', 'rgba(46,36,22,.05)');
       });
       r.addEventListener('mouseleave', () => { tip.hidden = true; r.setAttribute('fill', 'transparent'); });
     });
@@ -603,7 +603,7 @@
   ];
   function resultadoOrc(o) {
     const r = C.orcamento(S.db, o);
-    return `<div class="resultado-preco"><h3 style="color:var(--ink)">Preço a propor c/ IVA</h3><div class="val">${eur(r.precoCom)}</div><p style="color:var(--ink)">${eur(r.precoPeca)} por peça · lucro esperado ${eur(r.lucro)} (${eur(r.lucroHora)}/h)</p></div>
+    return `<div class="resultado-preco"><h3>Preço a propor c/ IVA</h3><div class="val">${eur(r.precoCom)}</div><p>${eur(r.precoPeca)} por peça · lucro esperado ${eur(r.lucro)} (${eur(r.lucroHora)}/h)</p></div>
       <div class="lista-chave" style="margin-top:16px">
         <div>€/kg filamento</div><div>${num(r.eurkg, 2)} €</div><div>Nº placas</div><div>${r.placas}</div>
         <div>Horas de impressão</div><div>${num(r.horas, 1)} h</div><div>Filamento</div><div>${num(r.filG)} g</div>
