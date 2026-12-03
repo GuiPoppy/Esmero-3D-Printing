@@ -6,7 +6,9 @@
     return isFinite(n) ? n : 0;
   };
   const vazio = (v) => v === '' || v === null || v === undefined;
-  const ESTADOS_VENDA = ['Aceite', 'Em produção', 'Entregue'];
+  // Estados que contam como venda (do "Encomenda recebida" até "Recebido")
+  const ESTADOS_VENDA = ['Encomenda recebida', 'Em fase de modelagem', 'Em produção', 'Acabamentos', 'Enviado', 'Recebido', 'Aceite', 'Entregue'];
+  const ESTADOS_ABERTOS = ['Orçamento', 'Encomenda recebida', 'Em fase de modelagem', 'Em produção', 'Acabamentos', 'Enviado', 'Aceite'];
 
   function ceilingTo(x, step) {
     if (!(step > 0)) return x;
@@ -135,7 +137,7 @@
     else if (lucroMensal + depMensal > 0) payback = (investimento * (1 - recuperadoPct)) / (lucroMensal + depMensal);
     const recebido = S((l) => l.c.recebido);
     const clientesAtivos = new Set(calc.filter((l) => l.c.venda).map((l) => l.cliente)).size;
-    const emAberto = soma(calc.filter((l) => l.estado === 'Orçamento' || l.estado === 'Em produção'), (l) => (l.c.primeira ? 1 : 0));
+    const emAberto = soma(calc.filter((l) => ESTADOS_ABERTOS.includes(l.estado)), (l) => (l.c.primeira ? 1 : 0));
 
     const agrupar = (chave, nomes) => {
       const lista = nomes.map((n) => {

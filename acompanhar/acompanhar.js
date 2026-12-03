@@ -11,6 +11,7 @@
   const fNum = new Intl.NumberFormat('pt-PT', { maximumFractionDigits: 2 });
   const ETAPAS = ['Encomenda recebida', 'Em fase de modelagem', 'Em produção', 'Acabamentos', 'Enviado', 'Recebido'];
   const DESCRICOES = {
+    'Orçamento': 'Preparámos o seu orçamento. Assim que o confirmar, a encomenda entra na fila de produção.',
     'Encomenda recebida': 'Recebemos a sua encomenda. Em breve começamos a trabalhar nela.',
     'Em fase de modelagem': 'Estamos a preparar o modelo 3D e os ficheiros para impressão.',
     'Em produção': 'As suas peças estão a ser impressas.',
@@ -20,7 +21,7 @@
     'Cancelada': 'Esta encomenda foi cancelada. Se tiver dúvidas, fale connosco.',
   };
   // Nomes antigos dos estados → nomes atuais
-  const ANTIGOS = { 'Acabamento': 'Acabamentos', 'Pronta para entrega': 'Acabamentos', 'Enviada': 'Enviado', 'Entregue': 'Recebido' };
+  const ANTIGOS = { 'Acabamento': 'Acabamentos', 'Pronta para entrega': 'Acabamentos', 'Enviada': 'Enviado', 'Entregue': 'Recebido', 'Aceite': 'Encomenda recebida' };
   const atual = (e) => ANTIGOS[e] || e;
   const VISTO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 

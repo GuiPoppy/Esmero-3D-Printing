@@ -65,8 +65,9 @@ insert into public.esmero_tracking (pedido, estado, cliente, itens, historico)
 select
   p.pedido,
   case
-    when bool_or(p.estado = 'Entregue') and bool_and(p.estado in ('Entregue', 'Recusado', 'Cancelado')) then 'Recebido'
     when bool_and(p.estado in ('Recusado', 'Cancelado')) then 'Cancelada'
+    when bool_or(p.estado = 'Orçamento') then 'Orçamento'
+    when bool_and(p.estado in ('Entregue', 'Recebido', 'Recusado', 'Cancelado')) then 'Recebido'
     when bool_or(p.estado = 'Em produção') then 'Em produção'
     else 'Encomenda recebida'
   end,

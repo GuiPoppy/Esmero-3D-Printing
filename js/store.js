@@ -14,9 +14,19 @@
     return db;
   }
 
+  // Estados antigos do pedido (Excel) → estados atuais, que são os mesmos que o cliente vê
+  const ESTADOS_PEDIDO_ANTIGOS = { 'Aceite': 'Encomenda recebida', 'Entregue': 'Recebido' };
   function normalizar(db) {
     const listas = (db.listas && db.listas[0]) || {};
-    return { ...db, listas, _listasRec: db.listas };
+    const migrar = [];
+    const pedido = (db.pedido || []).map((l) => {
+      const novo = ESTADOS_PEDIDO_ANTIGOS[l.estado];
+      if (!novo) return l;
+      const n = { ...l, estado: novo };
+      migrar.push(n);
+      return n;
+    });
+    return { ...db, pedido, listas, _listasRec: db.listas, _migrarEstados: migrar };
   }
 
   // js/seed.js (dados do Excel) só existe no teu computador — não é publicado no site.

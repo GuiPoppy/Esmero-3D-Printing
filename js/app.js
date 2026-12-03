@@ -105,18 +105,22 @@
   }
 
   // ---------- Tracking (acompanhamento pelos clientes) ----------
-  const ESTADOS_TRACKING = ['Encomenda recebida', 'Em fase de modelagem', 'Em produção', 'Acabamentos', 'Enviado', 'Recebido', 'Cancelada'];
-  // Nomes antigos (antes da mudança de estados) → nomes atuais
-  const ESTADOS_ANTIGOS = { 'Acabamento': 'Acabamentos', 'Pronta para entrega': 'Acabamentos', 'Enviada': 'Enviado', 'Entregue': 'Recebido' };
+  // Um só estado: o do pedido é o que o cliente vê na página de acompanhamento
+  const ETAPAS_CLIENTE = ['Encomenda recebida', 'Em fase de modelagem', 'Em produção', 'Acabamentos', 'Enviado', 'Recebido'];
+  const ESTADOS_PEDIDO = ['Orçamento', ...ETAPAS_CLIENTE, 'Recusado', 'Cancelado'];
+  const ESTADOS_ABERTOS = ['Orçamento', ...ETAPAS_CLIENTE.slice(0, -1)];
+  // Nomes antigos do tracking → nomes atuais
+  const ESTADOS_ANTIGOS = { 'Acabamento': 'Acabamentos', 'Pronta para entrega': 'Acabamentos', 'Enviada': 'Enviado', 'Entregue': 'Recebido', 'Aceite': 'Encomenda recebida' };
   const estadoAtual = (e) => ESTADOS_ANTIGOS[e] || e;
   const normTracking = (t) => t && { ...t, estado: estadoAtual(t.estado) };
-  // Estado público inicial a partir dos estados internos das linhas do pedido
-  function estadoInicialTracking(linhas) {
-    const est = linhas.map((l) => l.estado);
-    const fechados = ['Entregue', 'Recusado', 'Cancelado'];
-    if (est.includes('Entregue') && est.every((e) => fechados.includes(e))) return 'Recebido';
-    if (est.every((e) => e === 'Recusado' || e === 'Cancelado')) return 'Cancelada';
-    if (est.includes('Em produção')) return 'Em produção';
+  // Estado que o cliente vê, a partir das linhas do pedido (se diferirem, conta a menos avançada)
+  function estadoCliente(linhas) {
+    const ordem = ['Orçamento', ...ETAPAS_CLIENTE];
+    const est = linhas.map((l) => estadoAtual(l.estado));
+    const confirmadas = est.filter((e) => ETAPAS_CLIENTE.includes(e));
+    if (confirmadas.length) return ETAPAS_CLIENTE[Math.min(...confirmadas.map((e) => ETAPAS_CLIENTE.indexOf(e)))];
+    if (est.some((e) => e === 'Orçamento')) return 'Orçamento';
+    if (est.length && est.every((e) => e === 'Recusado' || e === 'Cancelado')) return 'Cancelada';
     return 'Encomenda recebida';
   }
   const nomeCliente = (n) => String(n || '').trim().replace(/\s+/g, ' ');
@@ -126,7 +130,8 @@
 
   // Garante que cada pedido tem código e que as peças/cliente do tracking estão atualizados.
   async function sincronizarTracking() {
-    if (!S.trackingOk) return;
+    if (!S.trackingOk) return 0;
+    let mudancas = 0;
     // Se já está a correr, espera e volta a correr com os dados atuais (pode haver um pedido novo)
     while (S._sincronizando) { try { await S._sincronizando; } catch (e) {} }
     S._sincronizando = (async () => {
@@ -140,14 +145,18 @@
         const itens = itensDe(linhas);
         const cliente = nomeCliente(linhas[0].cliente);
         const t = S.tracking.get(pedido);
+        const estado = estadoCliente(linhas);
         try {
           if (!t) {
-            const estado = estadoInicialTracking(linhas);
             const novo = await store.criarTracking({ pedido, estado, cliente, itens, historico: [{ estado, data: new Date().toISOString() }] });
             S.tracking.set(pedido, normTracking(novo));
-          } else if (assinaturaItens(t.itens) !== assinaturaItens(itens) || t.cliente !== cliente) {
-            const at = await store.atualizarTracking(pedido, { itens, cliente });
+            mudancas++;
+          } else if (assinaturaItens(t.itens) !== assinaturaItens(itens) || t.cliente !== cliente || t.estado !== estado) {
+            const campos = { itens, cliente };
+            if (t.estado !== estado) { campos.estado = estado; campos.historico = [...(t.historico || []), { estado, data: new Date().toISOString() }]; }
+            const at = await store.atualizarTracking(pedido, campos);
             if (at) S.tracking.set(pedido, normTracking(at));
+            mudancas++;
           }
         } catch (e) {
           console.error('Tracking', pedido, e);
@@ -155,6 +164,39 @@
       }
     })();
     try { await S._sincronizando; } finally { S._sincronizando = null; }
+    return mudancas;
+  }
+
+  // Grava uma vez as linhas que ainda tinham estados antigos (Aceite → Encomenda recebida, Entregue → Recebido)
+  async function migrarEstadosAntigos() {
+    try {
+      const fresco = await store.carregar();
+      let escreveu = 0;
+      for (const l of fresco._migrarEstados || []) { await store.guardar('pedido', l); escreveu++; }
+      // Uma única vez (marcado nas listas): antes, o estado do cliente era escolhido à parte.
+      // Se estava mais avançado do que o das peças, as peças passam a ter esse estado.
+      const listas = (fresco._listasRec && fresco._listasRec[0]) || { id: 'listas' };
+      if (S.trackingOk && !listas.estadosUnificados) {
+        const grupos = new Map();
+        for (const l of fresco.pedido) { if (!l.pedido) continue; if (!grupos.has(l.pedido)) grupos.set(l.pedido, []); grupos.get(l.pedido).push(l); }
+        for (const [pedido, linhas] of grupos) {
+          const t = S.tracking.get(pedido);
+          if (!t || !ETAPAS_CLIENTE.includes(t.estado)) continue;
+          const atual = estadoCliente(linhas);
+          const iT = ETAPAS_CLIENTE.indexOf(t.estado), iL = ETAPAS_CLIENTE.indexOf(atual);
+          if (atual !== 'Orçamento' && iT <= iL) continue;
+          for (const l of linhas) {
+            if (l.estado === 'Recusado' || l.estado === 'Cancelado' || l.estado === t.estado) continue;
+            await store.guardar('pedido', { ...l, estado: t.estado });
+            escreveu++;
+          }
+        }
+        await store.guardar('listas', { ...listas, estadosUnificados: true });
+        escreveu++;
+      }
+      if (escreveu) await carregar();
+      return escreveu;
+    } catch (e) { console.error('Migrar estados', e); return 0; }
   }
 
   async function copiarTexto(texto) {
@@ -199,7 +241,8 @@
     let input;
     if (f.tipo === 'select') {
       const ops = (typeof f.ops === 'function' ? f.ops() : f.ops) || [];
-      const lista = f.vazio ? ['', ...ops] : ops;
+      let lista = f.vazio ? ['', ...ops] : ops;
+      if (v != null && v !== '' && !lista.some((o) => String(o) === String(v))) lista = [v, ...lista];
       input = `<select id="${id}" name="${f.k}">${lista.map((o) => `<option value="${esc(o)}" ${String(o) === String(v ?? '') ? 'selected' : ''}>${esc(o || f.vazio || '—')}</option>`).join('')}</select>`;
     } else if (f.tipo === 'datalist') {
       const ops = (typeof f.ops === 'function' ? f.ops() : f.ops) || [];
@@ -371,7 +414,8 @@
   const kpi = (rot, val, sub = '', cls = '') => `<div class="kpi ${cls}"><span class="rot">${esc(rot)}</span><span class="val">${val}</span>${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</div>`;
 
   function tagEstado(e) {
-    const m = { 'Entregue': 'ok', 'Em produção': 'escuro', 'Aceite': 'aviso', 'Orçamento': 'neutro', 'Recusado': 'mau', 'Cancelado': 'mau' };
+    const m = { 'Orçamento': 'neutro', 'Encomenda recebida': 'aviso', 'Em fase de modelagem': 'aviso', 'Em produção': 'escuro', 'Acabamentos': 'escuro',
+      'Enviado': 'escuro', 'Recebido': 'ok', 'Recusado': 'mau', 'Cancelado': 'mau' };
     return `<span class="tag ${m[e] || 'neutro'}">${esc(e || '—')}</span>`;
   }
   function tagPagamento(s) {
@@ -519,7 +563,7 @@
       ], linhas, { vazio: 'Sem vendas no período.' })}</div>`;
     };
     v.innerHTML = `
-      <div class="cab-pagina"><div><h1>Dashboard</h1><p>Só contam pedidos Aceite, Em produção ou Entregue (exceto as métricas de conversão).</p></div>
+      <div class="cab-pagina"><div><h1>Dashboard</h1><p>Só contam como venda os pedidos de "Encomenda recebida" a "Recebido" (exceto as métricas de conversão).</p></div>
         <a class="btn" href="#pedidos" id="novo-dash">+ Novo pedido</a></div>
       ${seletorPeriodo()}
       <section class="seccao" style="margin-top:0"><h3>Resumo</h3><div class="kpis">
@@ -530,7 +574,7 @@
       </div></section>
       <section class="seccao"><h3>Dinheiro e investimento</h3><div class="kpis">
         ${kpi('Falta receber', eur(d.faltaReceber), `Recebido: ${eur(d.recebido)}`, d.faltaReceber > 0 ? 'destaque' : '')}
-        ${kpi('Pedidos em aberto', num(d.emAberto), 'Orçamento + Em produção')}
+        ${kpi('Pedidos em aberto', num(d.emAberto), 'Orçamentos e encomendas por entregar')}
         ${kpi('IVA a entregar', eur(d.ivaEntregar), '0 se isento')}
         ${kpi('Payback restante', d.payback === null ? '—' : num(d.payback, 1) + ' meses', `${pct(d.recuperadoPct, 1)} do investimento recuperado`)}
       </div></section>
@@ -570,7 +614,7 @@
     { grupo: 'Pedido', k: 'data', label: 'Data', tipo: 'date' },
     { grupo: 'Pedido', k: 'cliente', label: 'Cliente', tipo: 'datalist', ops: () => S.db.cliente.map((c) => c.nome) },
     { grupo: 'Pedido', k: 'canal', label: 'Canal', tipo: 'select', ops: () => S.db.canal.map((c) => c.nome) },
-    { grupo: 'Pedido', k: 'estado', label: 'Estado', tipo: 'select', ops: () => L().estados },
+    { grupo: 'Pedido', k: 'estado', label: 'Estado', tipo: 'select', ops: () => ESTADOS_PEDIDO, ajuda: 'Vale para o pedido inteiro e é o que o cliente vê' },
     { grupo: 'Pedido', k: 'pago', label: 'Pago?', tipo: 'select', ops: () => L().pago },
     { grupo: 'Pedido', k: 'valorPago', label: 'Valor já pago (€)', tipo: 'number', ajuda: 'Só se Parcial' },
     { grupo: 'Peça', k: 'descricao', label: 'Peça / descrição', tipo: 'text', largo: 1 },
@@ -633,16 +677,14 @@
       return `<div class="grupo-form"><h3>Acompanhamento do cliente</h3><p class="muted">${S.trackingErro === 'sem-tabela'
         ? 'Ainda não ativado: corre o ficheiro supabase/tracking.sql no Supabase (ver LEIA-ME).' : 'Indisponível de momento.'}</p></div>`;
     }
-    const estado = t ? t.estado : 'Encomenda recebida';
     return `<div class="grupo-form tracking-form"><h3>Acompanhamento do cliente</h3>
-      <p class="muted" style="margin-bottom:12px">Vale para o pedido inteiro (todas as peças com este ID). O cliente vê o estado, a nota e as peças — nunca os preços.</p>
+      <p class="muted" style="margin-bottom:12px">O cliente vê o <b>Estado</b> do pedido (acima), a previsão, a nota e as peças — nunca os preços. Vale para o pedido inteiro.</p>
       ${t ? `<div class="codigo-tracking"><div><span class="rot">Código</span><b class="num">${esc(t.codigo)}</b></div>
         <div class="acoes"><button type="button" class="btn ghost peq" data-a="copiar">Copiar link</button>
         ${navigator.share ? '<button type="button" class="btn ghost peq" data-a="partilhar">Enviar ao cliente</button>' : ''}
         <a class="btn ghost peq" href="${esc(urlPublica(t.codigo))}" target="_blank" rel="noopener">Ver página</a></div></div>`
         : '<p class="muted" style="margin-bottom:12px">O código é criado automaticamente quando guardares.</p>'}
       <div class="grelha">
-        <div class="campo"><label for="t-estado">Estado para o cliente</label><select id="t-estado" name="t_estado">${ESTADOS_TRACKING.map((e) => `<option ${e === estado ? 'selected' : ''}>${e}</option>`).join('')}</select></div>
         <div class="campo"><label for="t-previsao">Previsão de entrega</label><input id="t-previsao" name="t_previsao" type="date" value="${esc(t?.previsao || '')}"></div>
         <div class="campo" style="grid-column: 1 / -1"><label for="t-nota">Nota para o cliente</label><textarea id="t-nota" name="t_nota" placeholder="Ex.: Já está a imprimir a segunda placa!">${esc(t?.nota || '')}</textarea></div>
       </div></div>`;
@@ -652,12 +694,10 @@
     if (!S.trackingOk) return;
     const t = S.tracking.get(pedido);
     if (!t) return;
-    const estado = $('[name="t_estado"]', form)?.value || t.estado;
     const previsao = $('[name="t_previsao"]', form)?.value || null;
     const nota = ($('[name="t_nota"]', form)?.value || '').trim();
-    if (estado === t.estado && (previsao || null) === (t.previsao || null) && nota === (t.nota || '')) return;
-    const historico = estado !== t.estado ? [...(t.historico || []), { estado, data: new Date().toISOString() }] : (t.historico || []);
-    const at = await store.atualizarTracking(pedido, { estado, previsao, nota, historico });
+    if ((previsao || null) === (t.previsao || null) && nota === (t.nota || '')) return;
+    const at = await store.atualizarTracking(pedido, { previsao, nota });
     if (at) S.tracking.set(pedido, normTracking(at));
   }
 
@@ -694,6 +734,16 @@
       const aplicarSecao = r.pedido === rec.pedido || !S.tracking.has(r.pedido);
       try {
         await store.guardar('pedido', r);
+        // O estado é do pedido inteiro: se foi mudado, aplica-o às outras peças com o mesmo ID
+        if (r.estado !== rec.estado) {
+          const perdido = (e) => e === 'Recusado' || e === 'Cancelado';
+          const fresco = await store.carregar();
+          for (const l of fresco.pedido) {
+            if (l.pedido !== r.pedido || l.id === r.id || l.estado === r.estado) continue;
+            if (perdido(l.estado) && !perdido(r.estado)) continue;
+            await store.guardar('pedido', { ...l, estado: r.estado });
+          }
+        }
       } catch (e) {
         console.error(e);
         return toast('Erro ao guardar: ' + erroAmigavel(e), true);
@@ -756,7 +806,7 @@
     const t = f.texto.toLowerCase();
     let linhas = S.calc.filter((l) => {
       if (t && ![l.pedido, l.cliente, l.descricao, l.categoria, l.material, l.cor, S.tracking?.get(l.pedido)?.codigo].some((x) => String(x || '').toLowerCase().includes(t))) return false;
-      if (f.estado === 'aberto' && !['Orçamento', 'Aceite', 'Em produção'].includes(l.estado)) return false;
+      if (f.estado === 'aberto' && !ESTADOS_ABERTOS.includes(l.estado)) return false;
       if (f.estado === 'vendas' && !l.c.venda) return false;
       if (f.estado === 'orcamento' && l.estado !== 'Orçamento') return false;
       if (f.estado === 'perdidos' && !['Recusado', 'Cancelado'].includes(l.estado)) return false;
@@ -822,7 +872,7 @@
   }
 
   // ---------- Edição genérica de registos simples ----------
-  function editarRegisto({ tipo, titulo, campos, rec, novo, descricao, extraRodape = '', depois }) {
+  function editarRegisto({ tipo, titulo, campos, rec, novo, descricao, extraRodape = '', depois, validar }) {
     const form = abrirModal({
       titulo, corpo: grupoHTML('', campos, rec),
       rodape: `<div class="acoes"><button class="btn" data-a="guardar">Guardar</button>${extraRodape}</div>${!novo ? '<button class="btn perigo" data-a="apagar">Apagar</button>' : ''}`,
@@ -831,6 +881,8 @@
       const r = lerCampos(campos, form, rec);
       const obrig = campos.find((f) => f.obrigatorio && !r[f.k]);
       if (obrig) return toast(`Preenche "${obrig.label}"`, true);
+      const erroValidar = validar && validar(r);
+      if (erroValidar) return toast(erroValidar, true);
       if (await guardar(tipo, r)) { fecharModal(); if (depois) depois(r); }
     };
     const a = $('[data-a="apagar"]', form);
@@ -845,6 +897,28 @@
     { k: 'contacto', label: 'Contacto', tipo: 'text' }, { k: 'origem', label: 'Origem', tipo: 'select', ops: () => L().origens },
     { k: 'notas', label: 'Notas', tipo: 'textarea', largo: 1 },
   ];
+  // Quando o nome de um cliente muda, os pedidos dele passam a ter o nome novo (e a página de acompanhamento também)
+  const nomeClienteLivre = (r) => {
+    const n = nomeCliente(r.nome).toLowerCase();
+    return S.db.cliente.some((x) => x.id !== r.id && nomeCliente(x.nome).toLowerCase() === n) ? `Já existe um cliente chamado "${nomeCliente(r.nome)}"` : '';
+  };
+  async function renomearClienteNosPedidos(antigo, novo) {
+    novo = String(novo || '').trim();
+    if (!novo || novo === antigo) return;
+    const linhas = S.db.pedido.filter((l) => nomeCliente(l.cliente) === nomeCliente(antigo));
+    if (!linhas.length) return;
+    try {
+      for (const l of linhas) { const { c, ...rec } = l; await store.guardar('pedido', { ...rec, cliente: novo }); }
+      await carregar();
+      await sincronizarTracking();
+      if (!S.modalAberto) render();
+      toast(`Nome atualizado em ${linhas.length} linha(s) de pedidos`);
+    } catch (e) {
+      console.error(e);
+      toast('O cliente foi guardado, mas os pedidos não foram todos atualizados: ' + erroAmigavel(e), true);
+    }
+  }
+
   VISTAS.clientes = (v) => {
     const lista = C.clientes(S.db, S.calc).sort((a, b) => b.lucro - a.lucro);
     v.innerHTML = `<div class="cab-pagina"><div><h1>Clientes</h1><p>Ordenados por lucro. As métricas calculam-se a partir dos pedidos.</p></div><button class="btn" id="novo">+ Novo cliente</button></div>
@@ -854,8 +928,9 @@
         { t: 'Peças', n: 1, f: (c) => num(c.pecas) }, { t: 'Receita s/ IVA', n: 1, f: (c) => eur(c.receita) }, { t: 'Lucro', n: 1, f: (c) => eur(c.lucro) },
         { t: 'Margem', n: 1, f: (c) => pct(c.margem) }, { t: 'Última', f: (c) => dataPT(c.ultima) }, { t: 'Falta pagar', n: 1, f: (c) => c.falta > 0.005 ? `<span class="tag mau">${eur(c.falta)}</span>` : '<span class="muted">—</span>' },
       ], lista, { clique: true, vazio: 'Ainda sem clientes.' })}`;
-    ligarCliques(v, lista, (c) => editarRegisto({ tipo: 'cliente', titulo: c.nome, campos: camposCliente(), rec: S.db.cliente.find((x) => x.id === c.id), descricao: `o cliente "${c.nome}"` }));
-    $('#novo').onclick = () => editarRegisto({ tipo: 'cliente', titulo: 'Novo cliente', novo: 1, campos: camposCliente(), rec: { id: store.novoId('C'), tipo: 'Particular', origem: 'Real', canal: 'Direto' } });
+    ligarCliques(v, lista, (c) => editarRegisto({ tipo: 'cliente', titulo: c.nome, campos: camposCliente(), rec: S.db.cliente.find((x) => x.id === c.id), descricao: `o cliente "${c.nome}"`,
+      validar: nomeClienteLivre, depois: (r) => renomearClienteNosPedidos(c.nome, r.nome) }));
+    $('#novo').onclick = () => editarRegisto({ tipo: 'cliente', titulo: 'Novo cliente', novo: 1, validar: nomeClienteLivre, campos: camposCliente(), rec: { id: store.novoId('C'), tipo: 'Particular', origem: 'Real', canal: 'Direto' } });
   };
 
   // ---------- Orçamento rápido ----------
@@ -1011,7 +1086,7 @@
     { k: 'nome', label: 'Canal', tipo: 'text', obrigatorio: 1 }, { k: 'comissao', label: 'Comissão (% s/ preço s/ IVA)', tipo: 'pct' },
     { k: 'taxaFixa', label: 'Taxa fixa por pedido (€)', tipo: 'number' }, { k: 'margem', label: 'Margem alvo padrão (%)', tipo: 'pct' }, { k: 'notas', label: 'Notas', tipo: 'text', largo: 1 },
   ];
-  const NOMES_LISTAS = { estados: 'Estados do pedido', pago: 'Pago?', origens: 'Origem do cliente', categorias: 'Categorias de peça', tiposCliente: 'Tipos de cliente', tiposDespesa: 'Tipos de despesa', categoriasDespesa: 'Categorias de despesa' };
+  const NOMES_LISTAS = { pago: 'Pago?', origens: 'Origem do cliente', categorias: 'Categorias de peça', tiposCliente: 'Tipos de cliente', tiposDespesa: 'Tipos de despesa', categoriasDespesa: 'Categorias de despesa' };
 
   VISTAS.definicoes = (v) => {
     const params = [...S.db.parametro].sort((a, b) => String(b.desde).localeCompare(String(a.desde)));
@@ -1157,8 +1232,11 @@
     }
     render();
     esconderSplash();
-    const antes = S.tracking.size;
-    sincronizarTracking().then(() => { if (S.tracking.size !== antes && !S.modalAberto) render(); });
+    (async () => {
+      const a = await migrarEstadosAntigos();
+      const b = await sincronizarTracking();
+      if ((a || b) && !S.modalAberto) render();
+    })();
     let t;
     store.aoMudar(() => {
       clearTimeout(t);

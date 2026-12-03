@@ -96,10 +96,11 @@ Se já o correste antes, volta a corrê-lo depois de atualizações: é seguro e
 
 **No dia a dia:**
 - Ao criar uma encomenda, a app gera o código automaticamente. Os códigos nunca se repetem.
-- Abre a encomenda na página Pedidos. Na secção **Acompanhamento do cliente**, podes:
-  - mudar o **estado** (Encomenda recebida → Em fase de modelagem → Em produção → Acabamentos → Enviado → Recebido, ou Cancelada);
-  - indicar uma **previsão de entrega**;
-  - escrever uma **mensagem** para o cliente.
+- O cliente vê o **Estado** do pedido: é o mesmo campo que usas na app, por isso só o mudas uma vez.
+  Os estados são: Orçamento → Encomenda recebida → Em fase de modelagem → Em produção → Acabamentos → Enviado → Recebido (ou Recusado / Cancelado).
+  O estado vale para o pedido inteiro: ao mudá-lo numa peça, muda nas outras peças com o mesmo ID (as recusadas/canceladas ficam como estão).
+- Na secção **Acompanhamento do cliente** do pedido podes ainda indicar uma **previsão de entrega** e escrever uma **mensagem** para o cliente.
+- Se mudares o nome de um cliente na página Clientes, os pedidos dele (e a página de acompanhamento) passam a ter o nome novo.
 - Para enviar o código, usa **Enviar ao cliente** (telemóvel) ou **Copiar link**. O link já leva o código e abre logo o estado.
 - O cliente só vê o nome dele, as peças e as quantidades, o estado e a tua mensagem. **Nunca vê preços nem custos.**
   A página não permite listar encomendas: só mostra a que corresponde ao código exato.
