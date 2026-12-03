@@ -734,14 +734,18 @@
       const aplicarSecao = r.pedido === rec.pedido || !S.tracking.has(r.pedido);
       try {
         await store.guardar('pedido', r);
-        // O estado é do pedido inteiro: se foi mudado, aplica-o às outras peças com o mesmo ID
-        if (r.estado !== rec.estado) {
+        // Estado e cliente são do pedido inteiro: se foram mudados, aplicam-se às outras peças com o mesmo ID
+        const mesmoPedido = r.pedido === rec.pedido;
+        const mudouEstado = mesmoPedido && r.estado !== rec.estado, mudouCliente = mesmoPedido && nomeCliente(r.cliente) !== nomeCliente(rec.cliente);
+        if (mudouEstado || mudouCliente) {
           const perdido = (e) => e === 'Recusado' || e === 'Cancelado';
           const fresco = await store.carregar();
           for (const l of fresco.pedido) {
-            if (l.pedido !== r.pedido || l.id === r.id || l.estado === r.estado) continue;
-            if (perdido(l.estado) && !perdido(r.estado)) continue;
-            await store.guardar('pedido', { ...l, estado: r.estado });
+            if (l.pedido !== r.pedido || l.id === r.id) continue;
+            const alt = {};
+            if (mudouEstado && l.estado !== r.estado && !(perdido(l.estado) && !perdido(r.estado))) alt.estado = r.estado;
+            if (mudouCliente && l.cliente !== r.cliente) alt.cliente = r.cliente;
+            if (Object.keys(alt).length) await store.guardar('pedido', { ...l, ...alt });
           }
         }
       } catch (e) {
@@ -919,6 +923,25 @@
     }
   }
 
+  function corrigirNomeOrfao(nome) {
+    const nomes = S.db.cliente.map((c) => c.nome).sort((a, b) => a.localeCompare(b, 'pt'));
+    const form = abrirModal({
+      titulo: `Pedidos de "${nome}"`,
+      subtitulo: 'Este nome não corresponde a nenhuma ficha de cliente.',
+      corpo: `<div class="grelha"><div class="campo" style="grid-column:1/-1"><label for="o-dest">Passar os pedidos para o cliente</label>
+        <select id="o-dest" name="destino">${nomes.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('')}</select>
+        <span class="ajuda">Os pedidos e a página de acompanhamento passam a ter este nome.</span></div></div>`,
+      rodape: `<div class="acoes">${nomes.length ? '<button class="btn" data-a="mover">Passar pedidos</button>' : ''}
+        <button class="btn ghost" data-a="ficha">Criar ficha com o nome "${esc(nome)}"</button></div>`,
+    });
+    const mv = $('[data-a="mover"]', form);
+    if (mv) mv.onclick = async () => { const d = $('[name="destino"]', form).value; fecharModal(); await renomearClienteNosPedidos(nome, d); };
+    $('[data-a="ficha"]', form).onclick = async () => {
+      const l = S.db.pedido.find((x) => nomeCliente(x.cliente) === nome) || {};
+      if (await guardar('cliente', { id: store.novoId('C'), nome, tipo: 'Particular', localidade: '', canal: l.canal || '', contacto: '', origem: 'Real', notas: '' })) fecharModal();
+    };
+  }
+
   VISTAS.clientes = (v) => {
     const lista = C.clientes(S.db, S.calc).sort((a, b) => b.lucro - a.lucro);
     v.innerHTML = `<div class="cab-pagina"><div><h1>Clientes</h1><p>Ordenados por lucro. As métricas calculam-se a partir dos pedidos.</p></div><button class="btn" id="novo">+ Novo cliente</button></div>
@@ -928,7 +951,23 @@
         { t: 'Peças', n: 1, f: (c) => num(c.pecas) }, { t: 'Receita s/ IVA', n: 1, f: (c) => eur(c.receita) }, { t: 'Lucro', n: 1, f: (c) => eur(c.lucro) },
         { t: 'Margem', n: 1, f: (c) => pct(c.margem) }, { t: 'Última', f: (c) => dataPT(c.ultima) }, { t: 'Falta pagar', n: 1, f: (c) => c.falta > 0.005 ? `<span class="tag mau">${eur(c.falta)}</span>` : '<span class="muted">—</span>' },
       ], lista, { clique: true, vazio: 'Ainda sem clientes.' })}`;
-    ligarCliques(v, lista, (c) => editarRegisto({ tipo: 'cliente', titulo: c.nome, campos: camposCliente(), rec: S.db.cliente.find((x) => x.id === c.id), descricao: `o cliente "${c.nome}"`,
+    const fichas = new Set(S.db.cliente.map((c) => nomeCliente(c.nome).toLowerCase()));
+    const orfaos = new Map();
+    for (const l of S.db.pedido) {
+      const n = nomeCliente(l.cliente);
+      if (!n || fichas.has(n.toLowerCase())) continue;
+      if (!orfaos.has(n)) orfaos.set(n, new Set());
+      orfaos.get(n).add(l.pedido);
+    }
+    if (orfaos.size) {
+      v.insertAdjacentHTML('beforeend', `<section class="seccao"><h3 style="margin-bottom:6px">Nomes nos pedidos sem ficha de cliente</h3>
+        <p style="margin-bottom:12px">Acontece quando um cliente foi renomeado ou apagado. Escolhe a que cliente pertencem estes pedidos.</p>
+        <div class="tabela-wrap" id="tab-orfaos"><table><thead><tr><th>Nome nos pedidos</th><th class="n">Pedidos</th><th></th></tr></thead><tbody>
+        ${[...orfaos].map(([n, ps]) => `<tr><td data-label="Nome"><b>${esc(n)}</b></td><td class="n" data-label="Pedidos">${esc([...ps].join(', '))}</td>
+          <td><button class="btn ghost peq" data-orfao="${esc(n)}">Corrigir</button></td></tr>`).join('')}</tbody></table></div></section>`);
+      $$('[data-orfao]', v).forEach((b) => b.onclick = () => corrigirNomeOrfao(b.dataset.orfao));
+    }
+    ligarCliques($('.tabela-wrap', v) || v, lista, (c) => editarRegisto({ tipo: 'cliente', titulo: c.nome, campos: camposCliente(), rec: S.db.cliente.find((x) => x.id === c.id), descricao: `o cliente "${c.nome}"`,
       validar: nomeClienteLivre, depois: (r) => renomearClienteNosPedidos(c.nome, r.nome) }));
     $('#novo').onclick = () => editarRegisto({ tipo: 'cliente', titulo: 'Novo cliente', novo: 1, validar: nomeClienteLivre, campos: camposCliente(), rec: { id: store.novoId('C'), tipo: 'Particular', origem: 'Real', canal: 'Direto' } });
   };

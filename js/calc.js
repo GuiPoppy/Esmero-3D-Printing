@@ -221,7 +221,8 @@
 
   function clientes(db, calc) {
     return db.cliente.map((c) => {
-      const g = calc.filter((l) => l.cliente === c.nome);
+      const nome = (x) => String(x || '').trim().replace(/\s+/g, ' ').toLowerCase();
+      const g = calc.filter((l) => nome(l.cliente) === nome(c.nome));
       const v = g.filter((l) => l.c.venda);
       const propostas = soma(g, (l) => (l.c.primeira ? 1 : 0));
       const ganhos = soma(v, (l) => (l.c.primeira ? 1 : 0));
