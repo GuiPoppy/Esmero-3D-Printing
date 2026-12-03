@@ -94,6 +94,68 @@
   async function carregar() {
     S.db = await store.carregar();
     recalcular();
+    try {
+      S.tracking = new Map((await store.carregarTracking()).map((t) => [t.pedido, t]));
+      S.trackingOk = true; S.trackingErro = '';
+    } catch (e) {
+      console.warn('Tracking indisponível', e);
+      S.tracking = new Map(); S.trackingOk = false;
+      S.trackingErro = e.semTabela ? 'sem-tabela' : (e.message || String(e));
+    }
+  }
+
+  // ---------- Tracking (acompanhamento pelos clientes) ----------
+  const ESTADOS_TRACKING = ['Encomenda recebida', 'Em produção', 'Acabamento', 'Pronta para entrega', 'Enviada', 'Entregue', 'Cancelada'];
+  // Estado público inicial a partir dos estados internos das linhas do pedido
+  function estadoInicialTracking(linhas) {
+    const est = linhas.map((l) => l.estado);
+    const fechados = ['Entregue', 'Recusado', 'Cancelado'];
+    if (est.includes('Entregue') && est.every((e) => fechados.includes(e))) return 'Entregue';
+    if (est.every((e) => e === 'Recusado' || e === 'Cancelado')) return 'Cancelada';
+    if (est.includes('Em produção')) return 'Em produção';
+    return 'Encomenda recebida';
+  }
+  const primeiroNome = (n) => String(n || '').trim().split(/\s+/)[0] || '';
+  const itensDe = (linhas) => [...linhas].sort((a, b) => C.N(a.ordem) - C.N(b.ordem)).map((l) => ({ descricao: l.descricao || '', qtd: C.N(l.qtd) }));
+  const assinaturaItens = (itens) => (itens || []).map((i) => `${i.descricao}|${C.N(i.qtd)}`).join('\n');
+  const urlPublica = (codigo) => new URL(`acompanhar/?c=${encodeURIComponent(codigo)}`, location.href.replace(/#.*$/, '')).href;
+
+  // Garante que cada pedido tem código e que as peças/cliente do tracking estão atualizados.
+  async function sincronizarTracking() {
+    if (!S.trackingOk) return;
+    // Se já está a correr, espera e volta a correr com os dados atuais (pode haver um pedido novo)
+    while (S._sincronizando) { try { await S._sincronizando; } catch (e) {} }
+    S._sincronizando = (async () => {
+      const grupos = new Map();
+      for (const l of S.db.pedido) {
+        if (!l.pedido) continue;
+        if (!grupos.has(l.pedido)) grupos.set(l.pedido, []);
+        grupos.get(l.pedido).push(l);
+      }
+      for (const [pedido, linhas] of grupos) {
+        const itens = itensDe(linhas);
+        const cliente = primeiroNome(linhas[0].cliente);
+        const t = S.tracking.get(pedido);
+        try {
+          if (!t) {
+            const estado = estadoInicialTracking(linhas);
+            const novo = await store.criarTracking({ pedido, estado, cliente, itens, historico: [{ estado, data: new Date().toISOString() }] });
+            S.tracking.set(pedido, novo);
+          } else if (assinaturaItens(t.itens) !== assinaturaItens(itens) || t.cliente !== cliente) {
+            const at = await store.atualizarTracking(pedido, { itens, cliente });
+            if (at) S.tracking.set(pedido, at);
+          }
+        } catch (e) {
+          console.error('Tracking', pedido, e);
+        }
+      }
+    })();
+    try { await S._sincronizando; } finally { S._sincronizando = null; }
+  }
+
+  async function copiarTexto(texto) {
+    try { await navigator.clipboard.writeText(texto); toast('Link copiado'); }
+    catch (e) { window.prompt('Copia o link:', texto); }
   }
 
   async function guardar(tipo, rec) {
@@ -175,7 +237,9 @@
 
   // ---------- Modal ----------
   function abrirModal({ titulo, subtitulo = '', corpo, rodape, aoAbrir }) {
+    fecharMais();
     S.modalAberto = true;
+    document.body.classList.add('modal-aberto');
     const raiz = $('#modal-raiz');
     raiz.innerHTML = `<div class="modal-fundo"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-titulo">
       <div class="modal-cab"><div><h2 id="modal-titulo">${esc(titulo)}</h2>${subtitulo ? `<p class="muted">${subtitulo}</p>` : ''}</div>
@@ -197,7 +261,9 @@
     $('#modal-raiz').innerHTML = '';
     S.modalAberto = false;
     document.removeEventListener('keydown', escModal);
-    if (S.recarregarPendente) { S.recarregarPendente = false; carregar().then(render); }
+    document.body.classList.remove('modal-aberto');
+    if (S.recarregarPendente) { S.recarregarPendente = false; S.renderPendente = false; carregar().then(render); }
+    else if (S.renderPendente) { S.renderPendente = false; render(); }
   }
 
   // ---------- Estrutura ----------
@@ -205,6 +271,60 @@
     ['dashboard', 'Dashboard'], ['pedidos', 'Pedidos'], ['clientes', 'Clientes'], ['orcamento', 'Orçamento rápido'],
     ['impressora', 'Impressora'], ['materiais', 'Materiais'], ['despesas', 'Despesas'], ['definicoes', 'Definições'],
   ];
+  // Navegação inferior (telemóvel): 4 atalhos + "Mais"
+  const ICONES = {
+    dashboard: '<path d="M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z"/>',
+    pedidos: '<path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6M9 13h8M9 17h8"/>',
+    orcamento: '<rect x="5" y="2" width="14" height="20"/><path d="M8 6h8M8 11h2M12 11h2M16 11v6M8 15h2M12 15h2M8 19h6"/>',
+    clientes: '<circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-7 7-7s7 3 7 7M16 4a4 4 0 0 1 0 8M18 14c2.5 1 4 3.5 4 7"/>',
+    mais: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+  };
+  const icone = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">${ICONES[k]}</svg>`;
+  const NAV_INFERIOR = [['dashboard', 'Início'], ['pedidos', 'Pedidos'], ['orcamento', 'Orçamento'], ['clientes', 'Clientes']];
+  const NAV_MAIS = ROTAS.filter(([k]) => !NAV_INFERIOR.some(([n]) => n === k));
+  const ehMovel = () => window.matchMedia('(max-width: 760px)').matches;
+
+  function abrirMais() {
+    fecharMais();
+    const rota = rotaAtual();
+    const el = document.createElement('div');
+    el.className = 'folha-fundo';
+    el.id = 'folha-mais';
+    el.innerHTML = `<div class="folha" role="dialog" aria-modal="true" aria-label="Mais secções">
+      <div class="folha-pega"></div>
+      ${NAV_MAIS.map(([k, n]) => `<a href="#${k}" class="${k === rota ? 'ativo' : ''}" ${k === rota ? 'aria-current="page"' : ''}>${n}</a>`).join('')}
+      <div class="folha-conta"><span class="sync ${S.modo === 'local' ? 'local' : ''}">${S.modo === 'local' ? 'Modo local' : esc(S.sessao?.email || '')}</span>
+        ${S.modo !== 'local' ? '<button class="btn ghost peq" id="sair-movel">Sair</button>' : ''}</div></div>`;
+    document.body.appendChild(el);
+    el.addEventListener('click', (e) => { if (e.target === el || e.target.closest('a')) fecharMais(); });
+    const sm = $('#sair-movel', el);
+    if (sm) sm.onclick = async () => { await store.sair(); location.reload(); };
+    document.addEventListener('keydown', escMais);
+    document.body.classList.add('sem-scroll');
+    const bm = $('#btn-mais');
+    if (bm) bm.setAttribute('aria-expanded', 'true');
+    const primeiro = $('a, button', el);
+    if (primeiro) primeiro.focus();
+  }
+  function escMais(e) {
+    if (e.key === 'Escape') { fecharMais(); const bm = $('#btn-mais'); if (bm) bm.focus(); return; }
+    if (e.key === 'Tab') { // manter o foco dentro da folha
+      const foco = $$('#folha-mais a, #folha-mais button');
+      if (!foco.length) return;
+      const [pri, ult] = [foco[0], foco[foco.length - 1]];
+      if (e.shiftKey && document.activeElement === pri) { e.preventDefault(); ult.focus(); }
+      else if (!e.shiftKey && document.activeElement === ult) { e.preventDefault(); pri.focus(); }
+    }
+  }
+  function fecharMais() {
+    const el = $('#folha-mais');
+    if (el) el.remove();
+    document.removeEventListener('keydown', escMais);
+    document.body.classList.remove('sem-scroll');
+    const bm = $('#btn-mais');
+    if (bm) bm.setAttribute('aria-expanded', 'false');
+  }
+
   const rotaAtual = () => {
     const r = (location.hash || '#dashboard').slice(1);
     return ROTAS.some(([k]) => k === r) ? r : 'dashboard';
@@ -212,6 +332,8 @@
 
   function render() {
     if (!S.db) return;
+    const tipAntigo = $('#tooltip');
+    if (tipAntigo) tipAntigo.hidden = true;
     const rota = rotaAtual();
     const app = $('#app');
     const y = window.scrollY;
@@ -223,7 +345,12 @@
         <div class="utilizador">${botaoTema()}<span class="sync ${S.modo === 'local' ? 'local' : ''}">${S.modo === 'local' ? 'Local' : esc(S.sessao?.email || '')}</span>
           ${S.modo !== 'local' ? '<button class="btn ghost peq" id="sair">Sair</button>' : ''}</div>
       </div></header>
-      <main id="vista"></main>`;
+      <main id="vista"></main>
+      <nav class="nav-inferior" aria-label="Navegação principal">
+        ${NAV_INFERIOR.map(([k, n]) => `<a href="#${k}" class="${k === rota ? 'ativo' : ''}" ${k === rota ? 'aria-current="page"' : ''}>${icone(k)}<span>${n}</span></a>`).join('')}
+        <button type="button" id="btn-mais" class="${NAV_MAIS.some(([k]) => k === rota) ? 'ativo' : ''}" aria-haspopup="dialog" aria-expanded="false" aria-label="${NAV_MAIS.some(([k]) => k === rota) ? `Mais, atual: ${NAV_MAIS.find(([k]) => k === rota)[1]}` : 'Mais secções'}">${icone('mais')}<span>Mais</span></button>
+      </nav>`;
+    $('#btn-mais').onclick = abrirMais;
     ligarTema();
     const sair = $('#sair');
     if (sair) sair.onclick = async () => { await store.sair(); location.reload(); };
@@ -246,13 +373,15 @@
     return `<span class="tag ${cls}">${esc(s)}</span>`;
   }
 
+  // mob: 'titulo' (cabeçalho do cartão no telemóvel) | 'ocultar' (escondida no telemóvel)
+  const classeTd = (c) => [c.n ? 'n' : '', c.mob === 'titulo' ? 'titulo' : '', c.mob === 'ocultar' ? 'sem-movel' : ''].filter(Boolean).join(' ');
   function tabela(colunas, linhas, { rodape, clique, vazio = 'Sem registos.' } = {}) {
     if (!linhas.length) return `<div class="vazio">${vazio}</div>`;
     return `<div class="tabela-wrap"><table>
       <thead><tr>${colunas.map((c) => `<th class="${c.n ? 'n' : ''}">${esc(c.t)}</th>`).join('')}</tr></thead>
       <tbody>${linhas.map((l, i) => l.__grupo ? `<tr class="grupo"><td colspan="${colunas.length}">${l.__grupo}</td></tr>` :
-        `<tr ${clique ? `class="clicavel" data-i="${i}" tabindex="0"` : ''}>${colunas.map((c) => `<td class="${c.n ? 'n' : ''}">${c.f(l)}</td>`).join('')}</tr>`).join('')}</tbody>
-      ${rodape ? `<tfoot><tr>${rodape.map((r, i) => `<td class="${colunas[i]?.n ? 'n' : ''}">${r}</td>`).join('')}</tr></tfoot>` : ''}
+        `<tr ${clique ? `class="clicavel" data-i="${i}" tabindex="0"` : ''}>${colunas.map((c) => `<td class="${classeTd(c)}" data-label="${esc(c.t)}">${c.f(l)}</td>`).join('')}</tr>`).join('')}</tbody>
+      ${rodape ? `<tfoot><tr>${rodape.map((r, i) => `<td class="${colunas[i] ? classeTd(colunas[i]) : ''}${r === '' ? ' vazia' : ''}" data-label="${esc(colunas[i]?.t || '')}">${r}</td>`).join('')}</tr></tfoot>` : ''}
     </table></div>`;
   }
   function ligarCliques(raiz, linhas, fn) {
@@ -265,14 +394,15 @@
 
   // Gráfico de barras agrupadas (receita vs lucro por mês) com tooltip
   function graficoMensal(dados) {
-    const W = 960, H = 300, mL = 56, mR = 8, mT = 12, mB = 28;
+    const estreito = ehMovel();
+    const W = estreito ? 400 : 960, H = estreito ? 280 : 300, mL = estreito ? 46 : 56, mR = 4, mT = 12, mB = 28;
     const vals = dados.flatMap((d) => [d.receita, d.lucro]);
     let max = Math.max(1, ...vals), min = Math.min(0, ...vals);
     const passo = escalaPasso((max - min) / 4);
     max = Math.ceil(max / passo) * passo; min = Math.floor(min / passo) * passo;
     const y = (v) => mT + (H - mT - mB) * (1 - (v - min) / (max - min));
     const banda = (W - mL - mR) / dados.length;
-    const bw = Math.min(18, banda * 0.3);
+    const bw = Math.min(18, banda * 0.32);
     const linhasGrade = [];
     for (let v = min; v <= max + 1e-9; v += passo) linhasGrade.push(v);
     const barra = (x, v, cor) => {
@@ -280,13 +410,17 @@
       return `<rect x="${x}" y="${Math.min(y0, y1)}" width="${bw}" height="${Math.max(v === 0 ? 0 : 1, Math.abs(y1 - y0))}" fill="${cor}"/>`;
     };
     return `<div class="legenda"><span><i style="background:var(--serie-1)"></i>Receita s/ IVA</span><span><i style="background:var(--serie-2)"></i>Lucro</span></div>
-      <div class="grafico" id="graf-mensal"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Receita e lucro por mês">
+      <div class="grafico ${estreito ? 'estreito' : ''}" id="graf-mensal"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Receita e lucro por mês">
       <g class="grade">${linhasGrade.map((v) => `<line x1="${mL}" x2="${W - mR}" y1="${y(v)}" y2="${y(v)}" ${v === 0 ? 'style="stroke:var(--eixo-zero)"' : ''}/>`).join('')}</g>
-      <g class="eixo">${linhasGrade.map((v) => `<text x="${mL - 8}" y="${y(v) + 4}" text-anchor="end">${num(v)} €</text>`).join('')}
+      <g class="eixo">${linhasGrade.map((v) => `<text x="${mL - 6}" y="${y(v) + 4}" text-anchor="end">${rotuloEixo(v, estreito)}</text>`).join('')}
         ${dados.map((d, i) => `<text x="${mL + banda * i + banda / 2}" y="${H - 8}" text-anchor="middle">${MESES[i]}</text>`).join('')}</g>
       ${dados.map((d, i) => { const cx = mL + banda * i + banda / 2; return barra(cx - bw - 1, d.receita, 'var(--serie-1)') + barra(cx + 1, d.lucro, 'var(--serie-2)'); }).join('')}
       ${dados.map((d, i) => `<rect class="alvo" data-i="${i}" x="${mL + banda * i}" y="${mT}" width="${banda}" height="${H - mT - mB}" fill="transparent"/>`).join('')}
       </svg></div>`;
+  }
+  function rotuloEixo(v, curto) {
+    if (curto && Math.abs(v) >= 1000) return num(v / 1000, Math.abs(v) % 1000 ? 1 : 0) + 'k €';
+    return num(v) + ' €';
   }
   function escalaPasso(bruto) {
     const p = Math.pow(10, Math.floor(Math.log10(bruto || 1)));
@@ -295,19 +429,29 @@
   }
   function ligarTooltipMensal(dados) {
     const tip = $('#tooltip');
+    const esconder = () => { tip.hidden = true; $$('#graf-mensal .alvo').forEach((x) => (x.style.fill = '')); };
+    const fora = (e) => { if (!e.target.closest || !e.target.closest('#graf-mensal')) esconder(); };
+    document.removeEventListener('pointerdown', ligarTooltipMensal._fora);
+    ligarTooltipMensal._fora = fora;
+    document.addEventListener('pointerdown', fora);
     $$('#graf-mensal .alvo').forEach((r) => {
-      r.addEventListener('mousemove', (e) => {
+      const mostrar = (e) => {
+        $$('#graf-mensal .alvo').forEach((x) => (x.style.fill = ''));
         const d = dados[+r.dataset.i];
         tip.innerHTML = `<b>${MESES[+r.dataset.i]} ${d.mes.slice(0, 4)}</b>
           <div class="linha"><span><i style="background:var(--serie-1)"></i>Receita</span><span>${eur(d.receita)}</span></div>
           <div class="linha"><span><i style="background:var(--serie-2)"></i>Lucro</span><span>${eur(d.lucro)}</span></div>
           <div class="linha"><span>Pedidos</span><span>${d.pedidos}</span></div>`;
         tip.hidden = false;
-        const x = Math.min(e.clientX + 14, window.innerWidth - 200);
-        tip.style.left = x + 'px'; tip.style.top = e.clientY + 14 + 'px';
+        const largura = tip.offsetWidth || 180;
+        const x = Math.max(8, Math.min(e.clientX + 14, window.innerWidth - largura - 8));
+        const yTop = e.pointerType === 'touch' ? e.clientY - tip.offsetHeight - 16 : e.clientY + 14;
+        tip.style.left = x + 'px'; tip.style.top = Math.max(8, yTop) + 'px';
         r.style.fill = 'var(--hover-alvo)';
-      });
-      r.addEventListener('mouseleave', () => { tip.hidden = true; r.style.fill = ''; });
+      };
+      r.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') mostrar(e); });
+      r.addEventListener('pointerdown', mostrar);
+      r.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { tip.hidden = true; r.style.fill = ''; } });
     });
   }
 
@@ -483,6 +627,39 @@
       </div></details>`;
   }
 
+  function secaoTracking(t) {
+    if (!S.trackingOk) {
+      return `<div class="grupo-form"><h3>Acompanhamento do cliente</h3><p class="muted">${S.trackingErro === 'sem-tabela'
+        ? 'Ainda não ativado: corre o ficheiro supabase/tracking.sql no Supabase (ver LEIA-ME).' : 'Indisponível de momento.'}</p></div>`;
+    }
+    const estado = t ? t.estado : 'Encomenda recebida';
+    return `<div class="grupo-form tracking-form"><h3>Acompanhamento do cliente</h3>
+      <p class="muted" style="margin-bottom:12px">Vale para o pedido inteiro (todas as peças com este ID). O cliente vê o estado, a nota e as peças — nunca os preços.</p>
+      ${t ? `<div class="codigo-tracking"><div><span class="rot">Código</span><b class="num">${esc(t.codigo)}</b></div>
+        <div class="acoes"><button type="button" class="btn ghost peq" data-a="copiar">Copiar link</button>
+        ${navigator.share ? '<button type="button" class="btn ghost peq" data-a="partilhar">Enviar ao cliente</button>' : ''}
+        <a class="btn ghost peq" href="${esc(urlPublica(t.codigo))}" target="_blank" rel="noopener">Ver página</a></div></div>`
+        : '<p class="muted" style="margin-bottom:12px">O código é criado automaticamente quando guardares.</p>'}
+      <div class="grelha">
+        <div class="campo"><label for="t-estado">Estado para o cliente</label><select id="t-estado" name="t_estado">${ESTADOS_TRACKING.map((e) => `<option ${e === estado ? 'selected' : ''}>${e}</option>`).join('')}</select></div>
+        <div class="campo"><label for="t-previsao">Previsão de entrega</label><input id="t-previsao" name="t_previsao" type="date" value="${esc(t?.previsao || '')}"></div>
+        <div class="campo" style="grid-column: 1 / -1"><label for="t-nota">Nota para o cliente</label><textarea id="t-nota" name="t_nota" placeholder="Ex.: Já está a imprimir a segunda placa!">${esc(t?.nota || '')}</textarea></div>
+      </div></div>`;
+  }
+
+  async function aplicarTracking(pedido, form) {
+    if (!S.trackingOk) return;
+    const t = S.tracking.get(pedido);
+    if (!t) return;
+    const estado = $('[name="t_estado"]', form)?.value || t.estado;
+    const previsao = $('[name="t_previsao"]', form)?.value || null;
+    const nota = ($('[name="t_nota"]', form)?.value || '').trim();
+    if (estado === t.estado && (previsao || null) === (t.previsao || null) && nota === (t.nota || '')) return;
+    const historico = estado !== t.estado ? [...(t.historico || []), { estado, data: new Date().toISOString() }] : (t.historico || []);
+    const at = await store.atualizarTracking(pedido, { estado, previsao, nota, historico });
+    if (at) S.tracking.set(pedido, at);
+  }
+
   function editarPedido(linha, base) {
     const novo = !linha;
     const campos = camposPedido();
@@ -497,7 +674,7 @@
     const form = abrirModal({
       titulo: novo ? 'Novo pedido' : `Pedido ${rec.pedido}`,
       subtitulo: novo ? 'Preenche os dados; o custo e o preço calculam-se automaticamente.' : esc(rec.descricao),
-      corpo: `${formAgrupado(campos, rec)}<div class="grupo-form"><h3>Cálculo</h3><div id="calc-pedido">${painelCalcPedido(rec)}</div></div>`,
+      corpo: `${formAgrupado(campos, rec)}${secaoTracking(S.tracking.get(rec.pedido) || null)}<div class="grupo-form"><h3>Cálculo</h3><div id="calc-pedido">${painelCalcPedido(rec)}</div></div>`,
       rodape: `<div class="acoes"><button class="btn" data-a="guardar">Guardar</button>
         ${!novo ? '<button class="btn ghost" data-a="peca">+ Outra peça neste pedido</button><button class="btn ghost" data-a="dup">Duplicar</button>' : ''}</div>
         ${!novo ? '<button class="btn perigo" data-a="apagar">Apagar linha</button>' : ''}`,
@@ -511,7 +688,35 @@
       if (r.cliente && !S.db.cliente.some((c) => c.nome === r.cliente)) {
         await store.guardar('cliente', { id: store.novoId('C'), nome: r.cliente, tipo: 'Particular', localidade: '', canal: r.canal, contacto: '', origem: 'Real', notas: '' });
       }
-      if (await guardar('pedido', r)) fecharModal();
+      // A secção de acompanhamento mostrava o pedido original; se o ID mudou para outro pedido que
+      // já tinha código, não se aplica (evita copiar o estado de um pedido para outro).
+      const aplicarSecao = r.pedido === rec.pedido || !S.tracking.has(r.pedido);
+      try {
+        await store.guardar('pedido', r);
+      } catch (e) {
+        console.error(e);
+        return toast('Erro ao guardar: ' + erroAmigavel(e), true);
+      }
+      let avisoTracking = '';
+      try {
+        S.db = await store.carregar(); recalcular();
+        await sincronizarTracking();
+        if (aplicarSecao) await aplicarTracking(r.pedido, form);
+      } catch (e) {
+        console.error('Tracking', e);
+        avisoTracking = ' (mas o acompanhamento do cliente não foi atualizado — tenta de novo)';
+      }
+      await carregar();
+      fecharModal();
+      render();
+      toast('Guardado' + avisoTracking, !!avisoTracking);
+    };
+    const cp = $('[data-a="copiar"]', form);
+    if (cp) cp.onclick = () => copiarTexto(urlPublica(S.tracking.get(rec.pedido).codigo));
+    const sh = $('[data-a="partilhar"]', form);
+    if (sh) sh.onclick = () => {
+      const t = S.tracking.get(rec.pedido);
+      navigator.share({ title: 'Esmero 3D Printing', text: `Acompanhe a sua encomenda Esmero. Código: ${t.codigo}`, url: urlPublica(t.codigo) }).catch(() => {});
     };
     const p = $('[data-a="peca"]', form);
     if (p) p.onclick = () => {
@@ -527,14 +732,29 @@
       editarPedido(null, { ...resto, pedido: proximoIdPedido(), data: hojeISO(), estado: 'Orçamento', pago: 'Não', valorPago: '', precoFinal: '' });
     };
     const a = $('[data-a="apagar"]', form);
-    if (a) a.onclick = async () => { if (await apagar('pedido', rec.id, `a linha "${rec.descricao || rec.pedido}"`)) fecharModal(); };
+    if (a) a.onclick = async () => {
+      const ultima = !S.db.pedido.some((l) => l.pedido === rec.pedido && l.id !== rec.id);
+      const aviso = ultima && S.tracking.has(rec.pedido) ? ' É a última peça deste pedido: o código de acompanhamento do cliente deixa de funcionar.' : '';
+      if (!confirm(`Apagar a linha "${rec.descricao || rec.pedido}"?${aviso} Esta ação não pode ser desfeita.`)) return;
+      try {
+        await store.apagar('pedido', rec.id);
+      } catch (e) { return toast('Erro ao apagar: ' + erroAmigavel(e), true); }
+      let aviso2 = '';
+      try {
+        if (ultima && S.tracking.has(rec.pedido)) await store.apagarTracking(rec.pedido);
+        S.db = await store.carregar(); recalcular();
+        await sincronizarTracking();
+      } catch (e) { console.error('Tracking', e); aviso2 = ' (mas o código de acompanhamento não foi removido)'; }
+      await carregar();
+      fecharModal(); render(); toast('Apagado' + aviso2, !!aviso2);
+    };
   }
 
   VISTAS.pedidos = (v) => {
     const f = S.filtroPedidos;
     const t = f.texto.toLowerCase();
     let linhas = S.calc.filter((l) => {
-      if (t && ![l.pedido, l.cliente, l.descricao, l.categoria, l.material, l.cor].some((x) => String(x || '').toLowerCase().includes(t))) return false;
+      if (t && ![l.pedido, l.cliente, l.descricao, l.categoria, l.material, l.cor, S.tracking?.get(l.pedido)?.codigo].some((x) => String(x || '').toLowerCase().includes(t))) return false;
       if (f.estado === 'aberto' && !['Orçamento', 'Aceite', 'Em produção'].includes(l.estado)) return false;
       if (f.estado === 'vendas' && !l.c.venda) return false;
       if (f.estado === 'orcamento' && l.estado !== 'Orçamento') return false;
@@ -552,7 +772,8 @@
     const rows = [];
     for (const [id, ls] of ordenados) {
       const tot = ls.reduce((s, l) => s + l.c.final, 0), lu = ls.reduce((s, l) => s + l.c.lucro, 0);
-      rows.push({ __grupo: `${esc(id)} · ${esc(ls[0].cliente || 'sem cliente')} <span class="muted">· ${ls.length} linha(s) · ${eur(tot)} · lucro ${eur(lu)}</span>` });
+      const tr = S.tracking?.get(id);
+      rows.push({ __grupo: `${esc(id)} · ${esc(ls[0].cliente || 'sem cliente')} <span class="muted">· ${ls.length} linha(s) · ${eur(tot)} · lucro ${eur(lu)}</span>${tr ? ` <span class="tag neutro num" title="Código de acompanhamento · ${esc(tr.estado)}">${esc(tr.codigo)} · ${esc(tr.estado)}</span>` : ''}` });
       rows.push(...ls.sort((a, b) => String(a.data).localeCompare(String(b.data))));
     }
     const vendas = linhas.filter((l) => l.c.venda);
@@ -566,10 +787,10 @@
         ${chips('pagamento', [['todos', 'Qualquer pagamento'], ['receber', 'Por receber']], f.pagamento)}
       </div>
       ${tabela([
-        { t: 'Data', f: (l) => dataPT(l.data) }, { t: 'Peça', f: (l) => `${esc(l.descricao)}<br><span class="muted">${esc([l.material, l.cor, l.categoria].filter(Boolean).join(' · '))}</span>` },
-        { t: 'Estado', f: (l) => tagEstado(l.estado) }, { t: 'Qtd', n: 1, f: (l) => num(l.qtd) }, { t: 'Custo', n: 1, f: (l) => eur(l.c.custo) },
-        { t: 'Proposto', n: 1, f: (l) => eur(l.c.propostoCom) }, { t: 'Preço final', n: 1, f: (l) => `<b>${eur(l.c.final)}</b>` },
-        { t: 'Lucro', n: 1, f: (l) => eur(l.c.lucro) }, { t: 'Margem', n: 1, f: (l) => pct(l.c.margemReal) }, { t: 'Pagamento', f: (l) => tagPagamento(l.c.situacao) },
+        { t: 'Data', f: (l) => dataPT(l.data) }, { t: 'Peça', mob: 'titulo', f: (l) => `${esc(l.descricao)}<br><span class="muted">${esc([l.material, l.cor, l.categoria].filter(Boolean).join(' · '))}</span>` },
+        { t: 'Estado', f: (l) => tagEstado(l.estado) }, { t: 'Qtd', n: 1, f: (l) => num(l.qtd) }, { t: 'Custo', n: 1, mob: 'ocultar', f: (l) => eur(l.c.custo) },
+        { t: 'Proposto', n: 1, mob: 'ocultar', f: (l) => eur(l.c.propostoCom) }, { t: 'Preço final', n: 1, f: (l) => `<b>${eur(l.c.final)}</b>` },
+        { t: 'Lucro', n: 1, f: (l) => eur(l.c.lucro) }, { t: 'Margem', n: 1, mob: 'ocultar', f: (l) => pct(l.c.margemReal) }, { t: 'Pagamento', f: (l) => tagPagamento(l.c.situacao) },
       ], rows, { clique: true, vazio: 'Nenhum pedido corresponde aos filtros.',
         rodape: rows.length ? ['Vendas', '', '', num(vendas.reduce((s, l) => s + C.N(l.qtd), 0)), eur(vendas.reduce((s, l) => s + l.c.custo, 0)), '', eur(vendas.reduce((s, l) => s + l.c.final, 0)), eur(vendas.reduce((s, l) => s + l.c.lucro, 0)), '', `Falta ${eur(vendas.reduce((s, l) => s + l.c.falta, 0))}`] : null })}`;
     ligarCliques(v, rows, (l) => editarPedido(S.db.pedido.find((x) => x.id === l.id)));
@@ -627,7 +848,7 @@
     const lista = C.clientes(S.db, S.calc).sort((a, b) => b.lucro - a.lucro);
     v.innerHTML = `<div class="cab-pagina"><div><h1>Clientes</h1><p>Ordenados por lucro. As métricas calculam-se a partir dos pedidos.</p></div><button class="btn" id="novo">+ Novo cliente</button></div>
       ${tabela([
-        { t: '#', f: (c) => lista.indexOf(c) + 1 }, { t: 'Cliente', f: (c) => `<b>${esc(c.nome)}</b><br><span class="muted">${esc([c.tipo, c.localidade, c.contacto].filter(Boolean).join(' · '))}</span>` },
+        { t: '#', mob: 'ocultar', f: (c) => lista.indexOf(c) + 1 }, { t: 'Cliente', mob: 'titulo', f: (c) => `<b>${esc(c.nome)}</b><br><span class="muted">${esc([c.tipo, c.localidade, c.contacto].filter(Boolean).join(' · '))}</span>` },
         { t: 'Propostas', n: 1, f: (c) => c.propostas }, { t: 'Ganhos', n: 1, f: (c) => c.ganhos }, { t: 'Conversão', n: 1, f: (c) => pct(c.conversao) },
         { t: 'Peças', n: 1, f: (c) => num(c.pecas) }, { t: 'Receita s/ IVA', n: 1, f: (c) => eur(c.receita) }, { t: 'Lucro', n: 1, f: (c) => eur(c.lucro) },
         { t: 'Margem', n: 1, f: (c) => pct(c.margem) }, { t: 'Última', f: (c) => dataPT(c.ultima) }, { t: 'Falta pagar', n: 1, f: (c) => c.falta > 0.005 ? `<span class="tag mau">${eur(c.falta)}</span>` : '<span class="muted">—</span>' },
@@ -720,7 +941,7 @@
       <section class="seccao"><div class="cab-pagina" style="margin-bottom:12px"><div><h3>Plano de manutenção</h3><p style="margin-top:6px">Por horas reais de impressão. Intervalos são sugestões — ajusta ao manual da Bambu Lab.</p></div>
         <div class="acoes"><button class="btn ghost" id="nova-tarefa">+ Tarefa</button><button class="btn" id="novo-reg">+ Registar manutenção</button></div></div>
         ${tabela([
-          { t: 'Tarefa', f: (t) => `<b>${esc(t.nome)}</b>${t.notas ? `<br><span class="muted">${esc(t.notas)}</span>` : ''}` }, { t: 'Intervalo', n: 1, f: (t) => num(t.intervalo) + ' h' },
+          { t: 'Tarefa', mob: 'titulo', f: (t) => `<b>${esc(t.nome)}</b>${t.notas ? `<br><span class="muted">${esc(t.notas)}</span>` : ''}` }, { t: 'Intervalo', n: 1, f: (t) => num(t.intervalo) + ' h' },
           { t: 'Última vez', f: (t) => t.ultima ? dataPT(t.ultima) : '<span class="muted">nunca</span>' }, { t: 'Horas desde', n: 1, f: (t) => num(t.desde, 1) },
           { t: 'Faltam', n: 1, f: (t) => num(t.faltam, 1) + ' h' }, { t: 'Estado', f: (t) => tagM(t.estado) },
           { t: '', f: (t) => `<button class="btn ghost peq" data-feito="${esc(t.id)}">Feito hoje</button>` },
@@ -767,7 +988,7 @@
     v.innerHTML = `<div class="cab-pagina"><div><h1>Materiais e filamento</h1><p>Stock = comprado − consumido em pedidos vendidos. Com compras registadas, o custo do filamento é a média do que realmente pagaste.</p></div>
       <div class="acoes"><button class="btn ghost" id="novo-mat">+ Material</button><button class="btn" id="nova-compra">+ Compra de filamento</button></div></div>
       ${tabela([
-        { t: 'Material', f: (m) => `<b>${esc(m.nome)}</b>` }, { t: 'Comprado', n: 1, f: (m) => num(m.comprado) + ' g' }, { t: 'Gasto', n: 1, f: (m) => eur(m.gasto) },
+        { t: 'Material', mob: 'titulo', f: (m) => `<b>${esc(m.nome)}</b>` }, { t: 'Comprado', n: 1, f: (m) => num(m.comprado) + ' g' }, { t: 'Gasto', n: 1, f: (m) => eur(m.gasto) },
         { t: '€/kg médio', n: 1, f: (m) => m.medio === null ? '<span class="muted">sem compras</span>' : num(m.medio, 2) }, { t: '€/kg em uso', n: 1, f: (m) => num(m.emUso, 2) },
         { t: 'Consumido', n: 1, f: (m) => num(m.consumido) + ' g' }, { t: 'Stock', n: 1, f: (m) => `<b>${num(m.stock)} g</b>` }, { t: 'Alerta', f: (m) => tagA(m.alerta) }, { t: 'Linhas', n: 1, f: (m) => m.linhas },
       ], mats, { clique: true }).replace('<div class="tabela-wrap">', '<div class="tabela-wrap" id="tab-mats">')}
@@ -798,7 +1019,7 @@
       <button class="btn" id="nova">+ Nova despesa</button></div>
       <div class="kpis" style="margin-bottom:32px">${kpi('Investimento total', eur(inv), '', 'escuro')}${kpi('Despesas operacionais', eur(op), 'Todas as datas')}</div>
       ${tabela([
-        { t: 'Data', f: (d) => dataPT(d.data) }, { t: 'Descrição', f: (d) => `<b>${esc(d.descricao)}</b>${d.notas ? `<br><span class="muted">${esc(d.notas)}</span>` : ''}` },
+        { t: 'Data', f: (d) => dataPT(d.data) }, { t: 'Descrição', mob: 'titulo', f: (d) => `<b>${esc(d.descricao)}</b>${d.notas ? `<br><span class="muted">${esc(d.notas)}</span>` : ''}` },
         { t: 'Categoria', f: (d) => esc(d.categoria) }, { t: 'Tipo', f: (d) => `<span class="tag ${d.tipo === 'Investimento' ? 'escuro' : 'neutro'}">${esc(d.tipo)}</span>` }, { t: 'Valor', n: 1, f: (d) => eur(d.valor) },
       ], lista, { clique: true, vazio: 'Sem despesas registadas.' })}`;
     ligarCliques(v, lista, (d) => editarRegisto({ tipo: 'despesa', titulo: d.descricao, campos: camposDespesa(), rec: d, descricao: `a despesa "${d.descricao}"` }));
@@ -827,7 +1048,7 @@
         <p style="margin-top:6px">Para mudar um valor não alteres uma linha antiga: acrescenta uma nova com a data a partir da qual conta. Cada pedido usa a linha mais recente com data ≤ data do pedido.</p></div>
         <button class="btn" id="novo-param">+ Nova linha de parâmetros</button></div>
         ${tabela([
-          { t: 'Desde', f: (p) => `<b>${dataPT(p.desde)}</b>` }, { t: '€/kWh', n: 1, f: (p) => num(p.tarifa, 2) }, { t: 'W', n: 1, f: (p) => num(p.potencia) },
+          { t: 'Desde', mob: 'titulo', f: (p) => `<b>${dataPT(p.desde)}</b>` }, { t: '€/kWh', n: 1, f: (p) => num(p.tarifa, 2) }, { t: 'W', n: 1, f: (p) => num(p.potencia) },
           { t: 'Impressora', n: 1, f: (p) => eur(p.precoImpressora) }, { t: 'Vida (h)', n: 1, f: (p) => num(p.vidaUtil) }, { t: 'Deprec. €/h', n: 1, f: (p) => num(C.N(p.vidaUtil) ? C.N(p.precoImpressora) / C.N(p.vidaUtil) : 0, 3) },
           { t: 'Manut. €/h', n: 1, f: (p) => num(p.manutencaoH, 2) }, { t: 'Falhas', n: 1, f: (p) => pct(p.taxaFalhas) }, { t: '€/h trabalho', n: 1, f: (p) => num(p.valorHora, 2) },
           { t: 'Embalagem', n: 1, f: (p) => eur(p.custoEmbalagem) }, { t: 'IVA', n: 1, f: (p) => pct(p.iva) }, { t: 'Arred.', n: 1, f: (p) => num(p.arredondar, 2) }, { t: 'Mínimo', n: 1, f: (p) => eur(p.precoMinimo) },
@@ -835,12 +1056,17 @@
       <section class="seccao"><div class="cab-pagina" style="margin-bottom:12px"><div><h3>Canais de venda</h3><p style="margin-top:6px">Margem = lucro ÷ preço s/ IVA (não é markup). Margem 30% ⇒ preço = custo ÷ 0,70.</p></div>
         <button class="btn ghost" id="novo-canal">+ Canal</button></div>
         ${tabela([
-          { t: 'Canal', f: (c) => `<b>${esc(c.nome)}</b>` }, { t: 'Comissão', n: 1, f: (c) => pct(c.comissao, 1) }, { t: 'Taxa fixa', n: 1, f: (c) => eur(c.taxaFixa) },
+          { t: 'Canal', mob: 'titulo', f: (c) => `<b>${esc(c.nome)}</b>` }, { t: 'Comissão', n: 1, f: (c) => pct(c.comissao, 1) }, { t: 'Taxa fixa', n: 1, f: (c) => eur(c.taxaFixa) },
           { t: 'Margem padrão', n: 1, f: (c) => pct(c.margem) }, { t: 'Notas', f: (c) => `<span class="muted">${esc(c.notas)}</span>` },
         ], S.db.canal, { clique: true })}</section>
       <section class="seccao"><div class="cab-pagina" style="margin-bottom:12px"><div><h3>Listas de escolha</h3><p style="margin-top:6px">Um valor por linha. Usadas nos menus dos formulários.</p></div>
         <button class="btn ghost" id="ed-listas">Editar listas</button></div>
         <div class="kpis">${Object.entries(NOMES_LISTAS).map(([k, n]) => `<div class="kpi" style="min-height:0"><span class="rot">${n}</span><span class="sub" style="margin-top:4px;color:var(--body)">${esc((L()[k] || []).join(' · '))}</span></div>`).join('')}</div></section>
+      <section class="seccao"><h3 style="margin-bottom:12px">Acompanhamento de encomendas (clientes)</h3>
+        <div class="painel"><p style="margin-bottom:16px">Cada pedido recebe um código <b>ESM-XXXX-XXXX</b>. O cliente abre a página pública, sem conta, e vê o estado que definires no pedido.
+        ${S.trackingOk ? `Há <b>${S.tracking.size}</b> código(s) criado(s).` : S.trackingErro === 'sem-tabela' ? '<br><b>Ainda não ativado:</b> corre <code>supabase/tracking.sql</code> no SQL Editor do Supabase.' : '<br>Indisponível de momento.'}</p>
+        <div class="acoes"><a class="btn sec" href="acompanhar/" target="_blank" rel="noopener">Abrir página dos clientes</a>
+          <button class="btn ghost" id="copiar-pub">Copiar link da página</button></div></div></section>
       <section class="seccao"><h3 style="margin-bottom:12px">Dados e cópias de segurança</h3>
         <div class="painel"><p style="margin-bottom:16px">${S.modo === 'local'
           ? '<b>Modo local:</b> os dados estão guardados só neste browser. Para partilhar com outra pessoa, liga o Supabase (instruções no LEIA-ME.md).'
@@ -871,6 +1097,7 @@
       descarregar(JSON.stringify(dados, null, 1), `esmero-copia-${hojeISO()}.json`, 'application/json');
     };
     $('#csv2').onclick = exportarCSV;
+    $('#copiar-pub').onclick = () => copiarTexto(new URL('acompanhar/', location.href.replace(/#.*$/, '')).href);
     $('#imp').onclick = () => $('#imp-file').click();
     $('#imp-file').onchange = async (e) => {
       const f = e.target.files[0];
@@ -958,16 +1185,26 @@
     }
     render();
     esconderSplash();
+    const antes = S.tracking.size;
+    sincronizarTracking().then(() => { if (S.tracking.size !== antes && !S.modalAberto) render(); });
     let t;
     store.aoMudar(() => {
       clearTimeout(t);
       t = setTimeout(async () => { if (S.modalAberto) { S.recarregarPendente = true; return; } await carregar(); render(); }, 400);
-    });
+    }, { tracking: S.trackingOk });
   }
 
   // ---------- Arranque ----------
   async function arrancar() {
-    window.addEventListener('hashchange', () => { if (S.modalAberto) fecharModal(); render(); });
+    window.addEventListener('hashchange', () => { fecharMais(); if (S.modalAberto) fecharModal(); render(); });
+    window.matchMedia('(max-width: 760px)').addEventListener('change', () => {
+      fecharMais();
+      if (S.modalAberto) S.renderPendente = true; else render();
+    });
+    window.addEventListener('scroll', () => {
+      const tip = $('#tooltip');
+      if (tip && !tip.hidden) { tip.hidden = true; $$('#graf-mensal .alvo').forEach((x) => (x.style.fill = '')); }
+    }, { passive: true });
     try {
       const r = await store.iniciar();
       S.modo = r.modo; S.sessao = r.sessao;

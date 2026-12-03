@@ -79,11 +79,29 @@ No telemóvel, pode abrir o site e usar **Adicionar ao ecrã principal**. A app 
 ---
 
 ## Usar no dia a dia
-- **Novo pedido:** botão amarelo na página Pedidos. Preenche com os dados do Bambu Studio; o custo, o preço proposto e o lucro aparecem enquanto escreves.
+- **Novo pedido:** botão **+ Novo pedido** na página Pedidos. Preenche com os dados do Bambu Studio; o custo, o preço proposto e o lucro aparecem enquanto escreves.
   Para um pedido com várias peças, abre uma linha e carrega em **+ Outra peça neste pedido**.
 - **Pagamentos:** em cada linha, escolhe *Pago? = Sim / Não / Parcial*. No caso Parcial, indica o valor já pago.
 - **Mudar custos (energia, IVA, embalagem…):** em Definições, acrescenta uma **nova linha de parâmetros** com a data a partir da qual vale. Não alteres as linhas antigas: assim, os pedidos antigos mantêm os custos da altura.
 - **Cópias de segurança:** em Definições → **Exportar cópia (JSON)**. Convém fazê-lo de vez em quando.
+
+## Acompanhamento de encomendas pelos clientes
+Os clientes veem o estado da encomenda sem conta, numa página separada do login:
+**<https://guipoppy.github.io/Esmero-3D-Printing/acompanhar/>**
+
+**Ativar (uma vez):** no Supabase, abre **SQL Editor → New query**, cola o conteúdo de `supabase/tracking.sql` e carrega em **Run**.
+Este passo cria a tabela e gera um código único (`ESM-XXXX-XXXX`) para cada encomenda que já existe.
+Antes disso, em Definições aparece "Ainda não ativado".
+
+**No dia a dia:**
+- Ao criar uma encomenda, a app gera o código automaticamente. Os códigos nunca se repetem.
+- Abre a encomenda na página Pedidos. Na secção **Acompanhamento do cliente**, podes:
+  - mudar o **estado** (Encomenda recebida → Em produção → Acabamento → Pronta para entrega → Enviada → Entregue, ou Cancelada);
+  - indicar uma **previsão de entrega**;
+  - escrever uma **mensagem** para o cliente.
+- Para enviar o código, usa **Enviar ao cliente** (telemóvel) ou **Copiar link**. O link já leva o código e abre logo o estado.
+- O cliente só vê o primeiro nome, as peças e as quantidades, o estado e a tua mensagem. **Nunca vê preços nem custos.**
+  A página não permite listar encomendas: só mostra a que corresponde ao código exato.
 
 ## Testar no computador sem publicar
 ```powershell
@@ -95,10 +113,12 @@ Depois abre <http://localhost:5173>. Com `js/config.js` vazio, a app funciona em
 | Ficheiro | Para que serve |
 |---|---|
 | `index.html` | Página e ecrã de carregamento com o logo |
-| `css/app.css` | Estilo "Pragmatic": branco, amarelo `#FFE202`, quase-preto, cantos retos |
+| `css/app.css` | Estilo "Pragmatic" com a paleta do logo (creme e castanho), tema claro e escuro, telemóvel |
 | `js/calc.js` | Todas as fórmulas do Excel |
 | `js/store.js` | Guardar e ler dados (Supabase ou modo local) |
 | `js/app.js` | Ecrãs da aplicação |
 | `js/config.js` | Ligação ao Supabase |
 | `supabase/schema.sql` | Tabelas e regras de segurança |
+| `supabase/tracking.sql` | Acompanhamento de encomendas pelos clientes |
+| `acompanhar/` | Página pública onde os clientes introduzem o código |
 | `js/seed.js`, `privado/` | Dados do Excel: **só locais, não publicados** |

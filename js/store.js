@@ -30,7 +30,47 @@
     return prefixo + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   }
 
+  // ---------- Tracking (acompanhamento pelos clientes) ----------
+  // Código: ESM-XXXX-XXXX, 8 caracteres aleatórios sem 0/O/1/I. No Supabase é gerado pela base
+  // de dados (supabase/tracking.sql); aqui só é usado no modo local.
+  const ALFABETO = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  function gerarCodigoLocal(existentes) {
+    for (;;) {
+      const b = crypto.getRandomValues(new Uint8Array(8));
+      const r = Array.from(b, (x) => ALFABETO[x % 32]).join('');
+      const c = `ESM-${r.slice(0, 4)}-${r.slice(4)}`;
+      if (!existentes.has(c)) return c;
+    }
+  }
+  const LS_TRACK = 'esmero-tracking-v1';
+  const lerTrack = () => JSON.parse(localStorage.getItem(LS_TRACK) || '[]');
+  const gravarTrack = (l) => localStorage.setItem(LS_TRACK, JSON.stringify(l));
+  // Erro "tabela não existe" → o tracking.sql ainda não foi corrido
+  const semTabela = (e) => /esmero_tracking|PGRST205|42P01|does not exist|schema cache/i.test((e && (e.code + ' ' + e.message)) || '');
+
   const local = {
+    async carregarTracking() { return lerTrack(); },
+    async criarTracking(rec) {
+      const l = lerTrack();
+      const ja = l.find((t) => t.pedido === rec.pedido);
+      if (ja) return ja;
+      const agora = new Date().toISOString();
+      const novo = { estado: 'Encomenda recebida', nota: '', previsao: null, cliente: '', itens: [], historico: [], ...rec,
+        codigo: gerarCodigoLocal(new Set(l.map((t) => t.codigo))), criado_em: agora, atualizado_em: agora };
+      l.push(novo); gravarTrack(l);
+      return novo;
+    },
+    async atualizarTracking(pedido, campos) {
+      const l = lerTrack();
+      const i = l.findIndex((t) => t.pedido === pedido);
+      if (i < 0) return null;
+      l[i] = { ...l[i], ...campos, atualizado_em: new Date().toISOString() };
+      gravarTrack(l);
+      return l[i];
+    },
+    async apagarTracking(pedido) { gravarTrack(lerTrack().filter((t) => t.pedido !== pedido)); },
+    async consultarTracking(codigo) { return lerTrack().find((t) => t.codigo === codigo) || null; },
+
     async iniciar() { return { modo: 'local', sessao: { email: 'modo local' } }; },
     async carregar() {
       let raw = localStorage.getItem(LS_KEY);
@@ -79,6 +119,37 @@
       if (error) throw error;
     },
     aoEventoAuth(fn) { sb.auth.onAuthStateChange((ev, s) => fn(ev, s)); },
+    async carregarTracking() {
+      const { data, error } = await sb.from('esmero_tracking').select('*');
+      if (error) { if (semTabela(error)) { const e = new Error('tracking-indisponivel'); e.semTabela = true; throw e; } throw error; }
+      return data;
+    },
+    async criarTracking(rec) {
+      // O código é gerado pela base de dados (default). Se por acaso colidir, tenta de novo.
+      for (let tentativa = 0; tentativa < 3; tentativa++) {
+        const { data, error } = await sb.from('esmero_tracking').insert(rec).select().single();
+        if (!error) return data;
+        if (error.code !== '23505') throw error;
+        // 23505 = duplicado: ou o pedido já tem código (devolve-o) ou o código colidiu (repete)
+        const { data: ja } = await sb.from('esmero_tracking').select('*').eq('pedido', rec.pedido).maybeSingle();
+        if (ja) return ja;
+      }
+      throw new Error('Não foi possível gerar um código único');
+    },
+    async atualizarTracking(pedido, campos) {
+      const { data, error } = await sb.from('esmero_tracking').update({ ...campos, atualizado_em: new Date().toISOString() }).eq('pedido', pedido).select().maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+    async apagarTracking(pedido) {
+      const { error } = await sb.from('esmero_tracking').delete().eq('pedido', pedido);
+      if (error) throw error;
+    },
+    async consultarTracking(codigo) {
+      const { data, error } = await sb.rpc('consultar_tracking', { p_codigo: codigo });
+      if (error) throw error;
+      return data;
+    },
     async carregar() {
       const db = vazioDB();
       const { data, error } = await sb.from('esmero_registos').select('id,tipo,dados');
@@ -103,9 +174,13 @@
     },
     async repor() { await this.importarTudo(seedDB()); },
     async sair() { await sb.auth.signOut(); },
-    aoMudar(fn) {
+    aoMudar(fn, opcoes = {}) {
       if (canalRT) sb.removeChannel(canalRT);
-      canalRT = sb.channel('esmero').on('postgres_changes', { event: '*', schema: 'public', table: 'esmero_registos' }, () => fn()).subscribe();
+      canalRT = sb.channel('esmero')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'esmero_registos' }, () => fn());
+      // Só subscreve o tracking se a tabela existir (senão o canal inteiro falha)
+      if (opcoes.tracking) canalRT = canalRT.on('postgres_changes', { event: '*', schema: 'public', table: 'esmero_tracking' }, () => fn());
+      canalRT = canalRT.subscribe();
     },
   };
 

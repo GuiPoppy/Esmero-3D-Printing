@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Acompanhar encomenda — Esmero 3D Printing</title>
+  <meta name="description" content="Acompanhe o estado da sua encomenda Esmero 3D Printing com o seu código.">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#FAF8F3">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('esmero-tema'); } catch (e) {}
+      if (t !== 'claro' && t !== 'escuro') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'escuro' : 'claro';
+      document.documentElement.dataset.tema = t;
+      document.querySelector('meta[name=theme-color]').content = t === 'escuro' ? '#1C1712' : '#FAF8F3';
+    })();
+  </script>
+  <link rel="icon" type="image/png" href="../img/icon-192.png">
+  <link rel="apple-touch-icon" href="../img/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Gothic+A1:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <style>
+    #splash { position: fixed; inset: 0; z-index: 1000; background: #EDE9DD; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 24px; opacity: 0; animation: splash-in .3s ease .35s forwards; transition: opacity .3s ease; }
+    #splash img { width: min(56vw, 300px); height: auto; animation: splash-pulse 1.8s ease-in-out infinite; }
+    #splash .barra { width: 160px; height: 3px; background: rgba(131,100,53,.2); overflow: hidden; }
+    #splash .barra::after { content: ""; display: block; width: 40%; height: 100%; background: #836435; animation: splash-load 1.1s ease-in-out infinite; }
+    #splash.fora { opacity: 0 !important; animation: none; pointer-events: none; }
+    @keyframes splash-in { to { opacity: 1; } }
+    @keyframes splash-pulse { 50% { transform: scale(1.03); } }
+    @keyframes splash-load { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+    @media (prefers-reduced-motion: reduce) { #splash img, #splash .barra::after { animation: none; } }
+  </style>
+  <link rel="stylesheet" href="../css/app.css">
+  <link rel="stylesheet" href="acompanhar.css">
+</head>
+<body class="publico">
+  <div id="splash" role="status" aria-label="A carregar">
+    <img src="../img/logo.png" alt="Esmero — refúgio para leitoras">
+    <div class="barra"></div>
+  </div>
+
+  <header class="pub-topo">
+    <a class="marca" href="./"><img src="../img/icon-192.png" alt=""><span><b>ESMERO</b><small>3D Printing</small></span></a>
+    <span id="tema-slot"></span>
+  </header>
+
+  <main class="pub-main">
+    <section class="pub-procura" id="procura">
+      <h1>Acompanhe a sua encomenda</h1>
+      <p>Introduza o código que recebeu da Esmero para ver em que fase está a produção.</p>
+      <form id="form-codigo" class="pub-form" autocomplete="off" novalidate>
+        <div class="campo">
+          <label for="codigo">Código de acompanhamento</label>
+          <input id="codigo" name="codigo" inputmode="text" autocapitalize="characters" spellcheck="false"
+                 placeholder="ESM-XXXX-XXXX" maxlength="16" aria-describedby="codigo-ajuda codigo-erro">
+          <span class="ajuda" id="codigo-ajuda">Ex.: ESM-7KQ2-XH9M</span>
+        </div>
+        <button class="btn" type="submit" id="btn-ver">Ver estado</button>
+      </form>
+      <p class="erro" id="codigo-erro" role="alert"></p>
+    </section>
+
+    <section id="resultado" class="pub-resultado" aria-live="polite" hidden></section>
+  </main>
+
+  <footer class="pub-rodape">Esmero 3D Printing · Refúgio para leitoras</footer>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script src="../js/config.js"></script>
+  <script src="../js/store.js"></script>
+  <script src="acompanhar.js"></script>
+</body>
+</html>
