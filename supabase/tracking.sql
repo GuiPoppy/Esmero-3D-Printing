@@ -27,7 +27,7 @@ create table if not exists public.esmero_tracking (
   estado        text not null default 'Encomenda recebida',
   nota          text not null default '',      -- mensagem visível para o cliente
   previsao      date,                          -- previsão de entrega (opcional)
-  cliente       text not null default '',      -- só o primeiro nome
+  cliente       text not null default '',      -- nome do cliente (mostrado na página pública)
   itens         jsonb not null default '[]',   -- [{descricao, qtd}] — sem preços
   historico     jsonb not null default '[]',   -- [{estado, data}]
   criado_em     timestamptz not null default now(),
@@ -70,7 +70,7 @@ select
     when bool_or(p.estado = 'Em produção') then 'Em produção'
     else 'Encomenda recebida'
   end,
-  split_part(trim(coalesce(max(p.cliente), '')), ' ', 1),
+  trim(coalesce(max(p.cliente), '')),
   coalesce(jsonb_agg(jsonb_build_object('descricao', coalesce(p.descricao, ''), 'qtd', p.qtd) order by p.ordem), '[]'),
   '[]'
 from (

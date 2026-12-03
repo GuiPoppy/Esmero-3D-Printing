@@ -101,7 +101,7 @@ Se já o correste antes, volta a corrê-lo depois de atualizações: é seguro e
   - indicar uma **previsão de entrega**;
   - escrever uma **mensagem** para o cliente.
 - Para enviar o código, usa **Enviar ao cliente** (telemóvel) ou **Copiar link**. O link já leva o código e abre logo o estado.
-- O cliente só vê o primeiro nome, as peças e as quantidades, o estado e a tua mensagem. **Nunca vê preços nem custos.**
+- O cliente só vê o nome dele, as peças e as quantidades, o estado e a tua mensagem. **Nunca vê preços nem custos.**
   A página não permite listar encomendas: só mostra a que corresponde ao código exato.
 
 ## Testar no computador sem publicar

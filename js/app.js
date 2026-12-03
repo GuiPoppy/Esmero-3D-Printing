@@ -119,7 +119,7 @@
     if (est.includes('Em produção')) return 'Em produção';
     return 'Encomenda recebida';
   }
-  const primeiroNome = (n) => String(n || '').trim().split(/\s+/)[0] || '';
+  const nomeCliente = (n) => String(n || '').trim().replace(/\s+/g, ' ');
   const itensDe = (linhas) => [...linhas].sort((a, b) => C.N(a.ordem) - C.N(b.ordem)).map((l) => ({ descricao: l.descricao || '', qtd: C.N(l.qtd) }));
   const assinaturaItens = (itens) => (itens || []).map((i) => `${i.descricao}|${C.N(i.qtd)}`).join('\n');
   const urlPublica = (codigo) => new URL(`acompanhar/?c=${encodeURIComponent(codigo)}`, location.href.replace(/#.*$/, '')).href;
@@ -138,7 +138,7 @@
       }
       for (const [pedido, linhas] of grupos) {
         const itens = itensDe(linhas);
-        const cliente = primeiroNome(linhas[0].cliente);
+        const cliente = nomeCliente(linhas[0].cliente);
         const t = S.tracking.get(pedido);
         try {
           if (!t) {
