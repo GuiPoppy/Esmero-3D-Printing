@@ -6,6 +6,16 @@
   <title>Esmero 3D Printing — Gestão</title>
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#FAF8F3">
+  <script>
+    // Aplica o tema antes de desenhar a página (evita piscar). Sem escolha guardada, segue o sistema.
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('esmero-tema'); } catch (e) {}
+      if (t !== 'claro' && t !== 'escuro') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'escuro' : 'claro';
+      document.documentElement.dataset.tema = t;
+      document.querySelector('meta[name=theme-color]').content = t === 'escuro' ? '#1C1712' : '#FAF8F3';
+    })();
+  </script>
   <link rel="icon" type="image/png" href="img/icon-192.png">
   <link rel="apple-touch-icon" href="img/icon-192.png">
   <link rel="manifest" href="manifest.webmanifest">

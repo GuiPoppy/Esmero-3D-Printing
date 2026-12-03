@@ -37,6 +37,41 @@
     toast._t = setTimeout(() => (t.className = ''), 2600);
   }
 
+  // ---------- Tema claro / escuro ----------
+  const ICONE_LUA = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
+  const ICONE_SOL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+  const temaAtual = () => (document.documentElement.dataset.tema === 'escuro' ? 'escuro' : 'claro');
+  function botaoTema() {
+    const escuro = temaAtual() === 'escuro';
+    const rot = escuro ? 'Mudar para tema claro' : 'Mudar para tema escuro';
+    return `<button class="tema-btn" id="tema" type="button" aria-label="${rot}" title="${rot}">${escuro ? ICONE_SOL : ICONE_LUA}</button>`;
+  }
+  function definirTema(t) {
+    document.documentElement.dataset.tema = t;
+    try { localStorage.setItem('esmero-tema', t); } catch (e) {}
+    const m = document.querySelector('meta[name=theme-color]');
+    if (m) m.content = t === 'escuro' ? '#1C1712' : '#FAF8F3';
+  }
+  function ligarTema() {
+    const b = $('#tema');
+    if (!b) return;
+    b.onclick = () => {
+      definirTema(temaAtual() === 'escuro' ? 'claro' : 'escuro');
+      b.outerHTML = botaoTema();
+      ligarTema();
+      $('#tema').focus();
+    };
+  }
+  // Enquanto não escolheres um tema, a app acompanha o tema do sistema
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
+    let guardado = null;
+    try { guardado = localStorage.getItem('esmero-tema'); } catch (err) {}
+    if (guardado) return;
+    document.documentElement.dataset.tema = e.matches ? 'escuro' : 'claro';
+    const b = $('#tema');
+    if (b) { b.outerHTML = botaoTema(); ligarTema(); }
+  });
+
   function esconderSplash() {
     const s = $('#splash');
     if (!s) return;
@@ -176,10 +211,11 @@
       <header class="topo"><div class="topo-linha">
         <a class="marca" href="#dashboard"><img src="img/icon-192.png" alt=""><span><b>ESMERO</b><small>3D Printing</small></span></a>
         <nav class="tabs" aria-label="Secções">${ROTAS.map(([k, n]) => `<a href="#${k}" class="${k === rota ? 'ativo' : ''}">${n}</a>`).join('')}</nav>
-        <div class="utilizador"><span class="sync ${S.modo === 'local' ? 'local' : ''}">${S.modo === 'local' ? 'Local' : esc(S.sessao?.email || '')}</span>
+        <div class="utilizador">${botaoTema()}<span class="sync ${S.modo === 'local' ? 'local' : ''}">${S.modo === 'local' ? 'Local' : esc(S.sessao?.email || '')}</span>
           ${S.modo !== 'local' ? '<button class="btn ghost peq" id="sair">Sair</button>' : ''}</div>
       </div></header>
       <main id="vista"></main>`;
+    ligarTema();
     const sair = $('#sair');
     if (sair) sair.onclick = async () => { await store.sair(); location.reload(); };
     const vista = $('#vista');
@@ -236,7 +272,7 @@
     };
     return `<div class="legenda"><span><i style="background:var(--serie-1)"></i>Receita s/ IVA</span><span><i style="background:var(--serie-2)"></i>Lucro</span></div>
       <div class="grafico" id="graf-mensal"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Receita e lucro por mês">
-      <g class="grade">${linhasGrade.map((v) => `<line x1="${mL}" x2="${W - mR}" y1="${y(v)}" y2="${y(v)}" ${v === 0 ? 'style="stroke:#BFB4A0"' : ''}/>`).join('')}</g>
+      <g class="grade">${linhasGrade.map((v) => `<line x1="${mL}" x2="${W - mR}" y1="${y(v)}" y2="${y(v)}" ${v === 0 ? 'style="stroke:var(--eixo-zero)"' : ''}/>`).join('')}</g>
       <g class="eixo">${linhasGrade.map((v) => `<text x="${mL - 8}" y="${y(v) + 4}" text-anchor="end">${num(v)} €</text>`).join('')}
         ${dados.map((d, i) => `<text x="${mL + banda * i + banda / 2}" y="${H - 8}" text-anchor="middle">${MESES[i]}</text>`).join('')}</g>
       ${dados.map((d, i) => { const cx = mL + banda * i + banda / 2; return barra(cx - bw - 1, d.receita, 'var(--serie-1)') + barra(cx + 1, d.lucro, 'var(--serie-2)'); }).join('')}
@@ -260,9 +296,9 @@
         tip.hidden = false;
         const x = Math.min(e.clientX + 14, window.innerWidth - 200);
         tip.style.left = x + 'px'; tip.style.top = e.clientY + 14 + 'px';
-        r.setAttribute('fill', 'rgba(46,36,22,.05)');
+        r.style.fill = 'var(--hover-alvo)';
       });
-      r.addEventListener('mouseleave', () => { tip.hidden = true; r.setAttribute('fill', 'transparent'); });
+      r.addEventListener('mouseleave', () => { tip.hidden = true; r.style.fill = ''; });
     });
   }
 
@@ -847,7 +883,7 @@
   // ---------- Login (modo Supabase) ----------
   function renderLogin(msg) {
     $('#app').innerHTML = `<div class="login">
-      <div class="arte"><img src="img/logo.png" alt="Esmero — refúgio para leitoras"></div>
+      ${botaoTema()}<div class="arte"><img src="img/logo.png" alt="Esmero — refúgio para leitoras"></div>
       <form class="form" id="login-form">
         <h1>Entrar</h1><p>Gestão da Esmero 3D Printing. Só contas autorizadas.</p>
         <div class="campo"><label for="email">Email</label><input id="email" type="email" autocomplete="username" required></div>
@@ -855,6 +891,7 @@
         <div class="erro" id="erro">${msg ? esc(msg) : ''}</div>
         <div class="acoes"><button class="btn" type="submit">Entrar</button><button class="btn ghost" type="button" id="esqueci">Esqueci-me da palavra-passe</button></div>
       </form></div>`;
+    ligarTema();
     $('#login-form').onsubmit = async (e) => {
       e.preventDefault();
       const btn = $('button[type=submit]', e.target);
