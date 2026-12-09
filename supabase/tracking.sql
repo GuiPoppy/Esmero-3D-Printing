@@ -46,8 +46,13 @@ create table if not exists public.esmero_mensagens (
   codigo    text not null references public.esmero_tracking(codigo) on delete cascade on update cascade,
   texto     text not null check (char_length(texto) between 1 and 500),
   criada_em timestamptz not null default now(),
-  lida      boolean not null default false
+  lida      boolean not null default false,
+  autor     text not null default 'cliente'  -- 'esmero' = resposta tua (regra de valores abaixo)
 );
+alter table public.esmero_mensagens add column if not exists autor text not null default 'cliente';
+do $$ begin
+  alter table public.esmero_mensagens add constraint esmero_mensagens_autor_chk check (autor in ('cliente', 'esmero'));
+exception when duplicate_object then null; end $$;
 create index if not exists esmero_mensagens_codigo_idx on public.esmero_mensagens (codigo, criada_em);
 alter table public.esmero_mensagens enable row level security;
 drop policy if exists "membros gerem mensagens" on public.esmero_mensagens;
@@ -66,11 +71,11 @@ begin
   if not exists (select 1 from public.esmero_tracking where codigo = v_codigo) then
     return json_build_object('ok', false, 'erro', 'codigo');
   end if;
-  if (select count(*) from public.esmero_mensagens where codigo = v_codigo and criada_em > now() - interval '1 hour') >= 5
-     or (select count(*) from public.esmero_mensagens where codigo = v_codigo and criada_em > now() - interval '1 day') >= 15 then
+  if (select count(*) from public.esmero_mensagens where codigo = v_codigo and autor = 'cliente' and criada_em > now() - interval '1 hour') >= 5
+     or (select count(*) from public.esmero_mensagens where codigo = v_codigo and autor = 'cliente' and criada_em > now() - interval '1 day') >= 15 then
     return json_build_object('ok', false, 'erro', 'limite');
   end if;
-  insert into public.esmero_mensagens (codigo, texto) values (v_codigo, v_texto);
+  insert into public.esmero_mensagens (codigo, texto, autor) values (v_codigo, v_texto, 'cliente');
   return json_build_object('ok', true);
 end $$;
 revoke all on function public.enviar_mensagem(text, text) from public;
@@ -84,7 +89,7 @@ language sql stable security definer set search_path = public as $$
     'codigo', t.codigo, 'pedido', t.pedido, 'estado', t.estado, 'nota', t.nota,
     'previsao', t.previsao, 'cliente', t.cliente, 'itens', t.itens,
     'historico', t.historico, 'atualizado_em', t.atualizado_em,
-    'mensagens', (select coalesce(json_agg(json_build_object('texto', m.texto, 'data', m.criada_em) order by m.criada_em), '[]'::json)
+    'mensagens', (select coalesce(json_agg(json_build_object('texto', m.texto, 'data', m.criada_em, 'autor', m.autor) order by m.criada_em), '[]'::json)
                   from public.esmero_mensagens m where m.codigo = t.codigo))
   from public.esmero_tracking t
   where t.codigo = upper(regexp_replace(coalesce(p_codigo, ''), '\s', '', 'g'))

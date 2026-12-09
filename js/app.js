@@ -16,10 +16,10 @@
     periodo: { de: `${anoAtual()}-01-01`, ate: `${anoAtual()}-12-31`, preset: 'ano' },
     filtroPedidos: { texto: '', estado: 'todos', pagamento: 'todos' },
     verTabelaMensal: false, modalAberto: false, recarregarPendente: false,
-    orc: null, mensagens: [], mensagensOk: false, analiseAberta: false,
+    orc: null, mensagens: [], mensagensOk: false, analiseAberta: false, conversa: null, conversaPedida: false, rascunhos: {}, focoResposta: false, _chatAntes: null,
   };
   const dataHora = (iso) => (iso ? new Date(iso).toLocaleString('pt-PT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
-  const naoLidas = (codigo) => (S.mensagens || []).filter((m) => !m.lida && (!codigo || m.codigo === codigo)).length;
+  const naoLidas = (codigo) => (S.mensagens || []).filter((m) => !m.lida && m.autor !== 'esmero' && (!codigo || m.codigo === codigo)).length;
 
   // ---------- Formatação ----------
   const fEur = new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR' });
@@ -325,7 +325,7 @@
 
   // ---------- Estrutura ----------
   const ROTAS = [
-    ['dashboard', 'Início'], ['pedidos', 'Pedidos'], ['clientes', 'Clientes'], ['orcamento', 'Orçamento rápido'],
+    ['dashboard', 'Início'], ['pedidos', 'Pedidos'], ['mensagens', 'Mensagens'], ['clientes', 'Clientes'], ['orcamento', 'Orçamento rápido'],
     ['custos', 'Materiais e despesas'], ['definicoes', 'Definições'],
   ];
   // Endereços antigos continuam a funcionar
@@ -340,10 +340,11 @@
     custos: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6"/>',
     definicoes: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
     novo: '<path d="M12 5v14M5 12h14" stroke-width="2.4" stroke-linecap="round"/>',
+    mensagens: '<path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 8 2.5 8h-17S6 15 6 9z"/><path d="M10.2 20.5a2 2 0 0 0 3.6 0"/>',
   };
   const icone = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">${ICONES[k]}</svg>`;
   const NAV_INFERIOR = [['dashboard', 'Início'], ['pedidos', 'Pedidos'], ['clientes', 'Clientes']];
-  const NAV_MAIS = ROTAS.filter(([k]) => !NAV_INFERIOR.some(([n]) => n === k));
+  const NAV_MAIS = ROTAS.filter(([k]) => k !== 'mensagens' && !NAV_INFERIOR.some(([n]) => n === k));
   const ehMovel = () => window.matchMedia('(max-width: 760px)').matches;
 
   function abrirMais() {
@@ -400,8 +401,14 @@
     const rota = rotaAtual();
     const app = $('#app');
     const y = window.scrollY;
+    const taAntes = $('#resposta'), chatAntes = $('#chat-msgs');
+    S._chatAntes = {
+      codigo: S.conversa,
+      foco: taAntes && document.activeElement === taAntes ? [taAntes.selectionStart, taAntes.selectionEnd] : null,
+      scroll: chatAntes ? { top: chatAntes.scrollTop, noFundo: chatAntes.scrollHeight - chatAntes.scrollTop - chatAntes.clientHeight < 40 } : null,
+    };
     const nl = naoLidas();
-    const badge = (k) => (k === 'pedidos' && nl ? `<span class="badge" title="${nl} mensagem(ns) nova(s) de clientes">${nl}</span>` : '');
+    const badge = (k) => (k === 'mensagens' && nl ? `<span class="badge" title="${nl} mensagem(ns) nova(s) de clientes">${nl}</span>` : '');
     const marca = '<a class="marca" href="#dashboard"><img src="img/icon-192.png" alt=""><span><b>ESMERO</b><small>3D Printing</small></span></a>';
     const linkInf = ([k, n]) => `<a href="#${k}" class="${k === rota ? 'ativo' : ''}" ${k === rota ? 'aria-current="page"' : ''}>${icone(k)}<span>${n}</span>${badge(k)}</a>`;
     const maisAtivo = NAV_MAIS.find(([k]) => k === rota);
@@ -412,7 +419,8 @@
           ${S.modo !== 'local' ? '<button class="btn ghost peq" id="sair">Sair</button>' : ''}</div>
       </aside>
       <div class="conteudo">
-        <header class="topo-movel">${marca}${botaoTema()}</header>
+        <header class="topo-movel">${marca}<div class="acoes-topo">
+          <a href="#mensagens" class="sino ${rota === 'mensagens' ? 'ativo' : ''}" aria-label="Mensagens${nl ? `, ${nl} nova(s)` : ''}">${icone('mensagens')}${nl ? `<span class="badge">${nl}</span>` : ''}</a>${botaoTema()}</div></header>
         <main id="vista"></main>
       </div></div>
       <nav class="nav-inferior" aria-label="Navegação principal">
@@ -598,9 +606,7 @@
     ativos.sort((p, q) => (p.previsao || '9999').localeCompare(q.previsao || '9999') || String(p.id).localeCompare(String(q.id)));
     const pecas = (ls) => ls.map((l) => l.descricao).filter(Boolean).join(', ') || `${ls.length} peça(s)`;
     const li = (x, sub, dir) => `<li class="clicavel" data-pedido="${esc(x.id)}" tabindex="0"><div class="t"><b>${esc(x.cliente || 'Sem cliente')} · ${esc(x.id)}</b><span>${esc(sub)}</span></div>${dir}</li>`;
-    const comMsg = [...grupos.keys()].map((id) => ({ id, tr: S.tracking?.get(id) })).filter((x) => x.tr && naoLidas(x.tr.codigo));
     const avisos = [
-      ...comMsg.map((x) => li({ id: x.id, cliente: grupos.get(x.id)[0].cliente }, 'Mensagem nova do cliente', `<span class="tag aviso">${naoLidas(x.tr.codigo)} nova(s)</span>`)),
       ...porPagar.map((x) => li(x, 'Entregue, mas ainda não pago', `<span class="tag mau num">${eur(x.falta)}</span>`)),
       ...orcs.slice(0, 5).map((x) => li(x, 'Orçamento à espera de resposta', '<span class="tag neutro">Orçamento</span>')),
       ...(i.atraso ? [`<li><div class="t"><b>Manutenção da impressora</b><span>${num(i.atraso)} tarefa(s) em atraso — ver em "Análise completa"</span></div><span class="tag mau">Atraso</span></li>`] : []),
@@ -655,6 +661,100 @@
     $('#tog-tab').onclick = () => { S.verTabelaMensal = !S.verTabelaMensal; render(); };
     $('#novo-dash').onclick = (e) => { e.preventDefault(); irENovoPedido(); };
     if (!S.verTabelaMensal) ligarTooltipMensal(mensal);
+  };
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && S.db && rotaAtual() === 'mensagens' && !S.modalAberto) render();
+  });
+
+  function irParaConversa(codigo) {
+    S.conversa = codigo;
+    S.conversaPedida = true;
+    if (rotaAtual() === 'mensagens') { if (S.modalAberto) fecharModal(); render(); } else location.hash = '#mensagens';
+  }
+
+  VISTAS.mensagens = (v) => {
+    const trPorCodigo = new Map([...(S.tracking || new Map()).values()].map((t) => [t.codigo, t]));
+    const convs = new Map();
+    for (const m of S.mensagens || []) { if (!convs.has(m.codigo)) convs.set(m.codigo, []); convs.get(m.codigo).push(m); }
+    if (S.conversa && !convs.has(S.conversa) && trPorCodigo.has(S.conversa)) convs.set(S.conversa, []);
+    const lista = [...convs].map(([codigo, ms]) => {
+      ms = [...ms].sort((p, q) => String(p.criada_em).localeCompare(String(q.criada_em)));
+      const t = trPorCodigo.get(codigo);
+      const linhas = t ? S.db.pedido.filter((p) => p.pedido === t.pedido) : [];
+      return { codigo, ms, t, linhas, cliente: t?.cliente || linhas[0]?.cliente || 'Cliente', ultima: ms[ms.length - 1], nl: ms.filter((m) => !m.lida && m.autor !== 'esmero').length };
+    }).sort((p, q) => String(q.ultima?.criada_em || '9999').localeCompare(String(p.ultima?.criada_em || '9999')));
+    const sel = lista.find((c) => c.codigo === S.conversa) || (!ehMovel() ? lista[0] : null);
+    if (sel) S.conversa = sel.codigo;
+    const indisponivel = !S.mensagensOk && S.modo !== 'local';
+    const quandoCurto = (iso) => {
+      if (!iso) return '';
+      const d = new Date(iso), hoje = new Date();
+      return d.toDateString() === hoje.toDateString() ? d.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' });
+    };
+    const trecho = (x) => (x.length > 70 ? x.slice(0, 70) + '…' : x);
+    v.innerHTML = `<div class="cab-pagina"><h1>Mensagens</h1></div>
+      ${indisponivel ? '<div class="vazio">As mensagens ainda não estão ativas. Corre de novo o ficheiro <code>supabase/tracking.sql</code> no Supabase (SQL Editor → Run).</div>'
+      : !lista.length ? '<div class="vazio">Ainda não há mensagens. Quando um cliente escrever na página de acompanhamento, aparece aqui.</div>'
+      : `<div class="chat ${sel ? 'com-conversa' : ''}">
+        <div class="chat-lista">${lista.map((c) => `<button type="button" class="conv ${sel && c.codigo === sel.codigo ? 'ativa' : ''} ${c.nl ? 'por-ler' : ''}" data-codigo="${esc(c.codigo)}">
+          <span class="conv-topo"><b>${esc(c.cliente)}</b><span class="quando">${esc(quandoCurto(c.ultima?.criada_em))}</span></span>
+          <span class="conv-sub"><span>${c.ultima ? (c.ultima.autor === 'esmero' ? 'Tu: ' : '') + esc(trecho(c.ultima.texto)) : 'Nova conversa'}</span>${c.nl ? `<span class="badge">${c.nl}</span>` : ''}</span>
+          <span class="conv-ped">${c.t ? 'Pedido ' + esc(c.t.pedido) : esc(c.codigo)}</span></button>`).join('')}</div>
+        <div class="chat-conversa">${sel ? `
+          <div class="chat-cab"><button type="button" class="btn ghost peq so-movel" id="voltar" aria-label="Voltar às conversas">←</button>
+            <div class="chat-quem"><b>${esc(sel.cliente)}</b><span>${sel.t ? `Pedido ${esc(sel.t.pedido)} · ${esc(sel.t.estado)}` : esc(sel.codigo)}</span></div>
+            ${sel.linhas.length ? '<button type="button" class="btn ghost peq" id="ver-pedido">Ver pedido</button>' : ''}</div>
+          <div class="chat-msgs" id="chat-msgs">${sel.ms.length ? sel.ms.map((m) => `<div class="bolha ${m.autor === 'esmero' ? 'minha' : ''}"><p>${esc(m.texto)}</p><span class="quando">${m.autor === 'esmero' ? 'Tu · ' : ''}${esc(dataHora(m.criada_em))}</span></div>`).join('')
+            : '<p class="muted chat-vazio">Ainda não há mensagens. Escreve a primeira: o cliente vê-a na página de acompanhamento.</p>'}</div>
+          <form class="chat-resposta" id="form-resposta" novalidate>
+            <textarea id="resposta" maxlength="500" rows="2" placeholder="Escreve uma resposta…" aria-label="Resposta para ${esc(sel.cliente)}">${esc(S.rascunhos[sel.codigo] || '')}</textarea>
+            <button class="btn" type="submit" id="enviar-resposta">Enviar</button>
+          </form>` : '<p class="muted chat-vazio">Escolhe uma conversa.</p>'}</div>
+      </div>`}`;
+    $$('.conv', v).forEach((b) => { b.onclick = () => { S.conversa = b.dataset.codigo; render(); }; });
+    if (!sel) return;
+    const antes = S._chatAntes && S._chatAntes.codigo === sel.codigo ? S._chatAntes : {};
+    S._chatAntes = null;
+    const msgs = $('#chat-msgs');
+    if (msgs) msgs.scrollTop = antes.scroll && !antes.scroll.noFundo ? antes.scroll.top : msgs.scrollHeight;
+    const voltar = $('#voltar');
+    if (voltar) voltar.onclick = () => { S.conversa = null; render(); };
+    const ver = $('#ver-pedido');
+    if (ver) ver.onclick = () => abrirPedidoId(sel.t.pedido);
+    const ta = $('#resposta');
+    ta.oninput = () => { S.rascunhos[sel.codigo] = ta.value; };
+    if (antes.foco) { ta.focus(); ta.setSelectionRange(antes.foco[0], antes.foco[1]); }
+    else if (S.focoResposta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+    S.focoResposta = false;
+    let aEnviar = false;
+    const enviar = async (e) => {
+      if (e) e.preventDefault();
+      const texto = ta.value.trim();
+      if (!texto || aEnviar) return;
+      aEnviar = true;
+      $('#enviar-resposta').disabled = true;
+      try {
+        const m = await store.enviarResposta(sel.codigo, texto);
+        S.mensagens = [...S.mensagens, m];
+        delete S.rascunhos[sel.codigo];
+        S.focoResposta = true;
+        render();
+      } catch (err) {
+        console.error(err);
+        toast(/autor/i.test(err?.message || '') ? 'Corre de novo o ficheiro supabase/tracking.sql no Supabase para poderes responder.' : 'Não foi possível enviar a resposta', true);
+        $('#enviar-resposta').disabled = false;
+      } finally { aEnviar = false; }
+    };
+    $('#form-resposta').onsubmit = enviar;
+    ta.onkeydown = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) enviar(e); };
+    // Só marca como lida se a página estiver mesmo à vista
+    if (sel.nl && document.visibilityState === 'visible') {
+      store.marcarMensagensLidas(sel.codigo).then(() => {
+        S.mensagens = S.mensagens.map((m) => (m.codigo === sel.codigo ? { ...m, lida: true } : m));
+        if (rotaAtual() === 'mensagens' && !S.modalAberto) render(); else S.renderPendente = true;
+      }).catch((err) => console.warn('Não foi possível marcar as mensagens como lidas', err));
+    }
   };
 
   function irENovoPedido() {
@@ -746,20 +846,18 @@
       return `<div class="grupo-form"><h3>Acompanhamento do cliente</h3><p class="muted">${S.trackingErro === 'sem-tabela'
         ? 'Ainda não ativado: corre o ficheiro supabase/tracking.sql no Supabase (ver LEIA-ME).' : 'Indisponível de momento.'}</p></div>`;
     }
-    const msgs = t ? (S.mensagens || []).filter((m) => m.codigo === t.codigo).sort((p, q) => String(q.criada_em).localeCompare(String(p.criada_em))) : [];
-    const blocoMsgs = !t ? '' : `<div style="margin-bottom:16px"><h3 style="font-size:15px">Mensagens do cliente</h3>${msgs.length
-      ? `<div class="msgs">${msgs.map((m) => `<div class="msg ${m.lida ? '' : 'nova'}"><div class="quando">${esc(dataHora(m.criada_em))}${m.lida ? '' : '<span class="tag aviso">Nova</span>'}</div><p>${esc(m.texto)}</p></div>`).join('')}</div>`
-      : `<p class="muted">${S.mensagensOk || S.modo === 'local' ? 'Ainda sem mensagens. O cliente pode escrever-te na página de acompanhamento.' : 'Para receber mensagens, corre de novo o ficheiro supabase/tracking.sql no Supabase.'}</p>`}</div>`;
+    const nm = t ? naoLidas(t.codigo) : 0;
     return `<div class="grupo-form tracking-form"><h3>Cliente</h3>
       <p class="muted" style="margin-bottom:12px">O cliente vê o estado, a previsão, a nota e as peças — nunca os preços.</p>
       ${t ? `<div class="codigo-tracking"><div><span class="rot">Código</span><b class="num">${esc(t.codigo)}</b></div>
         <div class="acoes"><button type="button" class="btn ghost peq" data-a="copiar">Copiar link</button>
         ${navigator.share ? '<button type="button" class="btn ghost peq" data-a="partilhar">Enviar ao cliente</button>' : ''}
-        <a class="btn ghost peq" href="${esc(urlPublica(t.codigo))}" target="_blank" rel="noopener">Ver página</a></div></div>`
+        <a class="btn ghost peq" href="${esc(urlPublica(t.codigo))}" target="_blank" rel="noopener">Ver página</a>
+        <a class="btn ghost peq" href="#mensagens" data-conversa="${esc(t.codigo)}">${icone('mensagens')}Mensagens${nm ? ` (${nm})` : ''}</a></div></div>`
         : '<p class="muted" style="margin-bottom:12px">O código é criado automaticamente quando guardares.</p>'}
-      ${blocoMsgs}<div class="grelha">
+      <div class="grelha">
         <div class="campo"><label for="t-previsao">Previsão de entrega</label><input id="t-previsao" name="t_previsao" type="date" value="${esc(t?.previsao || '')}"></div>
-        <div class="campo" style="grid-column: 1 / -1"><label for="t-nota">Nota / resposta para o cliente</label><textarea id="t-nota" name="t_nota" placeholder="Ex.: Já está a imprimir a segunda placa!">${esc(t?.nota || '')}</textarea></div>
+        <div class="campo" style="grid-column: 1 / -1"><label for="t-nota">Nota para o cliente</label><textarea id="t-nota" name="t_nota" placeholder="Ex.: Já está a imprimir a segunda placa!">${esc(t?.nota || '')}</textarea></div>
       </div></div>`;
   }
 
@@ -801,13 +899,8 @@
         ${!novo ? '<button class="btn ghost" data-a="peca">+ Outra peça neste pedido</button><button class="btn ghost" data-a="dup">Duplicar</button>' : ''}</div>
         ${!novo ? '<button class="btn perigo" data-a="apagar">Apagar linha</button>' : ''}`,
     });
-    const trAberto = S.tracking.get(rec.pedido);
-    if (trAberto && naoLidas(trAberto.codigo)) {
-      store.marcarMensagensLidas(trAberto.codigo).then(() => {
-        S.mensagens = S.mensagens.map((m) => (m.codigo === trAberto.codigo ? { ...m, lida: true } : m));
-        if (S.modalAberto) S.renderPendente = true; else render();
-      }).catch((e) => console.warn('Não foi possível marcar as mensagens como lidas', e));
-    }
+    const botaoConversa = $('[data-conversa]', form);
+    if (botaoConversa) botaoConversa.onclick = (e) => { e.preventDefault(); irParaConversa(botaoConversa.dataset.conversa); };
     const atualizar = () => { $('#calc-pedido').innerHTML = painelCalcPedido(lerCampos(campos, form, rec)); };
     form.addEventListener('input', atualizar);
     form.addEventListener('change', atualizar);
@@ -921,9 +1014,7 @@
     const rows = [];
     for (const [id, ls] of ordenados) {
       const tot = ls.reduce((s, l) => s + l.c.final, 0);
-      const tr = S.tracking?.get(id);
-      const nm = tr ? naoLidas(tr.codigo) : 0;
-      rows.push({ __grupo: `${esc(id)} · ${esc(ls[0].cliente || 'sem cliente')} <span class="muted">· ${ls.length > 1 ? ls.length + ' peças · ' : ''}${eur(tot)}</span>${nm ? ` <span class="tag aviso">${nm} mensagem(ns) nova(s)</span>` : ''}` });
+      rows.push({ __grupo: `${esc(id)} · ${esc(ls[0].cliente || 'sem cliente')} <span class="muted">· ${ls.length > 1 ? ls.length + ' peças · ' : ''}${eur(tot)}</span>` });
       rows.push(...ls.sort((a, b) => String(a.data).localeCompare(String(b.data))));
     }
     const vendas = linhas.filter((l) => l.c.venda);
@@ -1315,7 +1406,12 @@
 
   // ---------- Arranque ----------
   async function arrancar() {
-    window.addEventListener('hashchange', () => { fecharMais(); if (S.modalAberto) fecharModal(); render(); });
+    window.addEventListener('hashchange', () => {
+      // Ao entrar em Mensagens vindo de outra página, começa pela lista (exceto se veio do botão do pedido)
+      if (rotaAtual() === 'mensagens' && render._rota !== 'mensagens' && !S.conversaPedida) S.conversa = null;
+      S.conversaPedida = false;
+      fecharMais(); if (S.modalAberto) fecharModal(); render();
+    });
     window.matchMedia('(max-width: 760px)').addEventListener('change', () => {
       fecharMais();
       if (S.modalAberto) S.renderPendente = true; else render();

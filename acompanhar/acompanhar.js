@@ -102,7 +102,7 @@
       ${itens.length ? `<section class="pub-bloco"><h2>As suas peças</h2><ul class="pub-itens">
         ${itens.map((i) => `<li><span>${esc(i.descricao)}</span><span>× ${fNum.format(Number(i.qtd) || 0)}</span></li>`).join('')}</ul></section>` : ''}
       <section class="pub-bloco pub-falar"><h2>Falar connosco</h2>
-        ${msgs.length ? `<div class="pub-msgs">${msgs.map((m) => `<div class="pub-msg"><span class="quando">${m.data ? esc(fDataHora.format(new Date(m.data))) : ''}</span><p>${esc(m.texto)}</p></div>`).join('')}</div>` : ''}
+        ${msgs.length ? `<div class="pub-msgs">${msgs.map((m) => `<div class="pub-msg ${m.autor === 'esmero' ? 'esmero' : ''}"><span class="quando">${m.autor === 'esmero' ? 'Esmero · ' : ''}${m.data ? esc(fDataHora.format(new Date(m.data))) : ''}</span><p>${esc(m.texto)}</p></div>`).join('')}</div>` : ''}
         <form id="form-msg" novalidate>
           <div class="campo">
             <label for="msg">${msgs.length ? 'Enviar outra mensagem' : 'Tem alguma dúvida ou pedido? Escreva-nos'}</label>
@@ -159,12 +159,14 @@
       if (t) desenhar(t);
     } catch (e) { /* mantém o que está no ecrã */ }
   }
-  document.addEventListener('visibilitychange', () => {
+  function talvezAtualizar() {
     const ta = $('#msg');
     if (document.visibilityState !== 'visible' || !codigoAtual || $('#resultado').hidden) return;
     if (ta && (ta.value.trim() || document.activeElement === ta)) return; // não apaga o que o cliente está a escrever
     atualizarSilencioso(codigoAtual);
-  });
+  }
+  document.addEventListener('visibilitychange', talvezAtualizar);
+  setInterval(talvezAtualizar, 60000); // as respostas aparecem sem recarregar
 
   let aProcurar = false;
   async function procurar(codigo) {

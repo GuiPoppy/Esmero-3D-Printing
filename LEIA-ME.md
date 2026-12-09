@@ -94,17 +94,18 @@ Os clientes veem o estado da encomenda sem conta, numa página separada do login
 Este passo cria a tabela e gera um código único (`ESM-XXXX-XXXX`) para cada encomenda que já existe.
 Antes disso, em Definições aparece "Ainda não ativado".
 Se já o correste antes, volta a corrê-lo depois de atualizações: é seguro e converte os estados antigos para os novos.
-**Volta a corrê-lo agora** para ativar as mensagens dos clientes (cria a tabela `esmero_mensagens`).
+**Volta a corrê-lo agora** para ativar as mensagens e as respostas (tabela `esmero_mensagens`).
 
 **No dia a dia:**
 - Ao criar uma encomenda, a app gera o código automaticamente. Os códigos nunca se repetem.
 - O cliente vê o **Estado** do pedido: é o mesmo campo que usas na app, por isso só o mudas uma vez.
   Os estados são: Orçamento → Encomenda recebida → Em fase de modelagem → Em produção → Acabamentos → Enviado → Recebido (ou Recusado / Cancelado).
   O estado vale para o pedido inteiro: ao mudá-lo numa peça, muda nas outras peças com o mesmo ID (as recusadas/canceladas ficam como estão).
-- Na secção **Cliente** do pedido podes ainda indicar uma **previsão de entrega** e escrever uma **nota / resposta** para o cliente.
-- **Mensagens dos clientes:** na página de acompanhamento, o cliente pode escrever-te (até 500 caracteres; máximo 5 por hora e 15 por dia por encomenda).
-  As mensagens novas aparecem com um número em **Pedidos**, nos **Avisos** do Início e dentro do pedido. Ficam marcadas como lidas quando abres o pedido.
-  Para responder, escreve na **nota / resposta** do pedido: aparece na página do cliente.
+- Na secção **Cliente** do pedido podes ainda indicar uma **previsão de entrega** e escrever uma **nota** para o cliente.
+- **Mensagens:** na página de acompanhamento, o cliente pode escrever-te (até 500 caracteres; máximo 5 por hora e 15 por dia por encomenda).
+  O ícone do **sino** (menu à esquerda; no telemóvel, no topo) mostra quantas mensagens novas há e abre a página **Mensagens**:
+  uma conversa por encomenda, onde lês e respondes. A tua resposta aparece na página do cliente.
+  Também podes começar uma conversa a partir do pedido, no botão **Mensagens**.
 - Se mudares o nome de um cliente na página Clientes, os pedidos dele (e a página de acompanhamento) passam a ter o nome novo.
 - Para enviar o código, usa **Enviar ao cliente** (telemóvel) ou **Copiar link**. O link já leva o código e abre logo o estado.
 - O cliente só vê o nome dele, as peças e as quantidades, o estado e a tua mensagem. **Nunca vê preços nem custos.**

@@ -85,7 +85,7 @@
     async apagarTracking(pedido) { gravarTrack(lerTrack().filter((t) => t.pedido !== pedido)); },
     async consultarTracking(codigo) {
       const t = lerTrack().find((x) => x.codigo === codigo);
-      return t ? { ...t, mensagens: lerMsg().filter((m) => m.codigo === codigo).map((m) => ({ texto: m.texto, data: m.criada_em })) } : null;
+      return t ? { ...t, mensagens: lerMsg().filter((m) => m.codigo === codigo).map((m) => ({ texto: m.texto, data: m.criada_em, autor: m.autor || 'cliente' })) } : null;
     },
     async carregarMensagens() { return lerMsg(); },
     async enviarMensagem(codigo, texto) {
@@ -94,9 +94,14 @@
       if (texto.length > 500) return { ok: false, erro: 'longa' };
       if (!lerTrack().some((t) => t.codigo === codigo)) return { ok: false, erro: 'codigo' };
       const l = lerMsg();
-      l.push({ id: Date.now(), codigo, texto, criada_em: new Date().toISOString(), lida: false });
+      l.push({ id: Date.now(), codigo, texto, criada_em: new Date().toISOString(), lida: false, autor: 'cliente' });
       gravarMsg(l);
       return { ok: true };
+    },
+    async enviarResposta(codigo, texto) {
+      const m = { id: Date.now(), codigo, texto: String(texto || '').trim().slice(0, 500), criada_em: new Date().toISOString(), lida: true, autor: 'esmero' };
+      gravarMsg([...lerMsg(), m]);
+      return m;
     },
     async marcarMensagensLidas(codigo) { gravarMsg(lerMsg().map((m) => (m.codigo === codigo ? { ...m, lida: true } : m))); },
 
@@ -186,6 +191,12 @@
     },
     async enviarMensagem(codigo, texto) {
       const { data, error } = await sb.rpc('enviar_mensagem', { p_codigo: codigo, p_texto: texto });
+      if (error) throw error;
+      return data;
+    },
+    async enviarResposta(codigo, texto) {
+      const { data, error } = await sb.from('esmero_mensagens')
+        .insert({ codigo, texto: String(texto || '').trim().slice(0, 500), autor: 'esmero', lida: true }).select().single();
       if (error) throw error;
       return data;
     },
