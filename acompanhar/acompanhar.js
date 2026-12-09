@@ -56,7 +56,7 @@
       const t = escuro ? 'claro' : 'escuro';
       document.documentElement.dataset.tema = t;
       try { localStorage.setItem('esmero-tema', t); } catch (e) {}
-      $('meta[name=theme-color]').content = t === 'escuro' ? '#1C1712' : '#FAF8F3';
+      $('meta[name=theme-color]').content = t === 'escuro' ? '#16120E' : '#F7F4EC';
       desenharTema();
       $('#tema-slot button').focus();
     };
@@ -78,11 +78,13 @@
     const pos = etapas.indexOf(t.estado);
     const classe = cancelada ? 'cancelada' : t.estado === 'Recebido' ? 'entregue' : '';
     const itens = (t.itens || []).filter((i) => i.descricao);
+    const msgs = Array.isArray(t.mensagens) ? t.mensagens : [];
+    codigoAtual = t.codigo;
     el.innerHTML = `
       <div class="pub-cab"><span>Encomenda <b>${esc(t.pedido)}</b></span><span class="num">${esc(t.codigo)}</span></div>
       ${t.cliente ? `<div class="pub-ola">Olá, ${esc(t.cliente)}!</div>` : '<div class="pub-ola">A sua encomenda</div>'}
       <div class="pub-estado ${classe}">
-        <span class="rot">Estado atual</span>
+        <span class="rot">Estado da encomenda</span>
         <div class="val">${esc(t.estado)}</div>
         <div class="sub">${esc(DESCRICOES[t.estado] || '')}</div>
       </div>
@@ -99,18 +101,70 @@
         }).join('')}</ol></section>`}
       ${itens.length ? `<section class="pub-bloco"><h2>As suas peças</h2><ul class="pub-itens">
         ${itens.map((i) => `<li><span>${esc(i.descricao)}</span><span>× ${fNum.format(Number(i.qtd) || 0)}</span></li>`).join('')}</ul></section>` : ''}
-      <p class="muted" style="margin-top:24px;font-size:13px">Última atualização: ${t.atualizado_em ? fDataHora.format(new Date(t.atualizado_em)) : '—'}</p>
-      <div class="pub-acoes">
-        <button class="btn ghost" type="button" id="btn-copiar">Copiar link desta página</button>
-        <button class="btn ghost" type="button" id="btn-atualizar">Atualizar</button>
-      </div>`;
+      <section class="pub-bloco pub-falar"><h2>Falar connosco</h2>
+        ${msgs.length ? `<div class="pub-msgs">${msgs.map((m) => `<div class="pub-msg"><span class="quando">${m.data ? esc(fDataHora.format(new Date(m.data))) : ''}</span><p>${esc(m.texto)}</p></div>`).join('')}</div>` : ''}
+        <form id="form-msg" novalidate>
+          <div class="campo">
+            <label for="msg">${msgs.length ? 'Enviar outra mensagem' : 'Tem alguma dúvida ou pedido? Escreva-nos'}</label>
+            <textarea id="msg" maxlength="500" rows="4" placeholder="Ex.: Posso levantar a encomenda no sábado?" aria-describedby="msg-ajuda msg-erro"></textarea>
+            <span class="ajuda" id="msg-ajuda"><span id="msg-cont">0</span>/500 · A nossa resposta aparece nesta página.</span>
+          </div>
+          <button class="btn" type="submit" id="btn-msg">Enviar mensagem</button>
+          <p class="erro" id="msg-erro" role="alert"></p>
+        </form>
+      </section>
+      <p class="pub-atualizado">Atualizado em ${t.atualizado_em ? fDataHora.format(new Date(t.atualizado_em)) : '—'}</p>`;
     el.hidden = false;
-    $('#btn-copiar').onclick = async () => {
-      try { await navigator.clipboard.writeText(location.href); toast('Link copiado'); }
-      catch (e) { window.prompt('Copie o link:', location.href); }
-    };
-    $('#btn-atualizar').onclick = () => procurar(t.codigo);
+    const ta = $('#msg');
+    ta.addEventListener('input', () => { $('#msg-cont').textContent = ta.value.length; $('#msg-erro').textContent = ''; });
+    $('#form-msg').addEventListener('submit', (e) => { e.preventDefault(); enviar(t.codigo); });
   }
+
+  const ERROS_MSG = {
+    vazia: 'Escreva a sua mensagem antes de enviar.',
+    longa: 'A mensagem é demasiado longa (máximo 500 caracteres).',
+    codigo: 'Esta encomenda já não está disponível.',
+    limite: 'Já enviou várias mensagens há pouco. Aguarde a nossa resposta ou tente mais tarde.',
+  };
+  let aEnviar = false;
+  async function enviar(codigo) {
+    const ta = $('#msg'), erro = $('#msg-erro'), btn = $('#btn-msg');
+    const texto = ta.value.trim();
+    if (!texto) { erro.textContent = ERROS_MSG.vazia; ta.focus(); return; }
+    if (aEnviar) return;
+    aEnviar = true;
+    btn.disabled = true; btn.textContent = 'A enviar…';
+    try {
+      const r = await store.enviarMensagem(codigo, texto);
+      if (!r || !r.ok) { erro.textContent = ERROS_MSG[r && r.erro] || 'Não foi possível enviar. Tente novamente.'; return; }
+      ta.value = '';
+      toast('Mensagem enviada. Obrigado!');
+      await atualizarSilencioso(codigo);
+    } catch (e) {
+      console.error(e);
+      erro.textContent = /enviar_mensagem|PGRST202|42883|Could not find/i.test((e && (e.code + ' ' + e.message)) || '')
+        ? 'As mensagens ainda não estão disponíveis. Contacte-nos pelo canal habitual.'
+        : 'Não foi possível enviar agora. Verifique a ligação à internet e tente novamente.';
+    } finally {
+      aEnviar = false;
+      if (btn.isConnected) { btn.disabled = false; btn.textContent = 'Enviar mensagem'; }
+    }
+  }
+
+  // Atualiza sem mexer no scroll nem no formulário de pesquisa (ex.: ao voltar à página)
+  let codigoAtual = null;
+  async function atualizarSilencioso(codigo) {
+    try {
+      const t = await store.consultarTracking(codigo);
+      if (t) desenhar(t);
+    } catch (e) { /* mantém o que está no ecrã */ }
+  }
+  document.addEventListener('visibilitychange', () => {
+    const ta = $('#msg');
+    if (document.visibilityState !== 'visible' || !codigoAtual || $('#resultado').hidden) return;
+    if (ta && (ta.value.trim() || document.activeElement === ta)) return; // não apaga o que o cliente está a escrever
+    atualizarSilencioso(codigoAtual);
+  });
 
   let aProcurar = false;
   async function procurar(codigo) {

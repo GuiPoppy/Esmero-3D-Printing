@@ -40,6 +40,42 @@ drop policy if exists "membros gerem tracking" on public.esmero_tracking;
 create policy "membros gerem tracking" on public.esmero_tracking
   for all to authenticated using (public.e_membro()) with check (public.e_membro());
 
+-- 3b) Mensagens dos clientes (enviadas na página de acompanhamento)
+create table if not exists public.esmero_mensagens (
+  id        bigint generated always as identity primary key,
+  codigo    text not null references public.esmero_tracking(codigo) on delete cascade on update cascade,
+  texto     text not null check (char_length(texto) between 1 and 500),
+  criada_em timestamptz not null default now(),
+  lida      boolean not null default false
+);
+create index if not exists esmero_mensagens_codigo_idx on public.esmero_mensagens (codigo, criada_em);
+alter table public.esmero_mensagens enable row level security;
+drop policy if exists "membros gerem mensagens" on public.esmero_mensagens;
+create policy "membros gerem mensagens" on public.esmero_mensagens
+  for all to authenticated using (public.e_membro()) with check (public.e_membro());
+
+-- Envio público: só com um código válido, até 500 caracteres, no máximo 5 por hora e 15 por dia por encomenda
+create or replace function public.enviar_mensagem(p_codigo text, p_texto text) returns json
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  v_codigo text := upper(regexp_replace(coalesce(p_codigo, ''), '\s', '', 'g'));
+  v_texto  text := btrim(coalesce(p_texto, ''));
+begin
+  if char_length(v_texto) = 0 then return json_build_object('ok', false, 'erro', 'vazia'); end if;
+  if char_length(v_texto) > 500 then return json_build_object('ok', false, 'erro', 'longa'); end if;
+  if not exists (select 1 from public.esmero_tracking where codigo = v_codigo) then
+    return json_build_object('ok', false, 'erro', 'codigo');
+  end if;
+  if (select count(*) from public.esmero_mensagens where codigo = v_codigo and criada_em > now() - interval '1 hour') >= 5
+     or (select count(*) from public.esmero_mensagens where codigo = v_codigo and criada_em > now() - interval '1 day') >= 15 then
+    return json_build_object('ok', false, 'erro', 'limite');
+  end if;
+  insert into public.esmero_mensagens (codigo, texto) values (v_codigo, v_texto);
+  return json_build_object('ok', true);
+end $$;
+revoke all on function public.enviar_mensagem(text, text) from public;
+grant execute on function public.enviar_mensagem(text, text) to anon, authenticated;
+
 -- 4) Consulta pública: devolve UMA encomenda só a quem souber o código exato.
 --    Não permite listar códigos nem ver preços/custos.
 create or replace function public.consultar_tracking(p_codigo text) returns json
@@ -47,7 +83,9 @@ language sql stable security definer set search_path = public as $$
   select json_build_object(
     'codigo', t.codigo, 'pedido', t.pedido, 'estado', t.estado, 'nota', t.nota,
     'previsao', t.previsao, 'cliente', t.cliente, 'itens', t.itens,
-    'historico', t.historico, 'atualizado_em', t.atualizado_em)
+    'historico', t.historico, 'atualizado_em', t.atualizado_em,
+    'mensagens', (select coalesce(json_agg(json_build_object('texto', m.texto, 'data', m.criada_em) order by m.criada_em), '[]'::json)
+                  from public.esmero_mensagens m where m.codigo = t.codigo))
   from public.esmero_tracking t
   where t.codigo = upper(regexp_replace(coalesce(p_codigo, ''), '\s', '', 'g'))
   limit 1;
@@ -58,6 +96,9 @@ grant execute on function public.consultar_tracking(text) to anon, authenticated
 -- 5) Tempo real na app
 do $$ begin
   alter publication supabase_realtime add table public.esmero_tracking;
+exception when duplicate_object then null; end $$;
+do $$ begin
+  alter publication supabase_realtime add table public.esmero_mensagens;
 exception when duplicate_object then null; end $$;
 
 -- 6) Criar códigos para as encomendas que já existem (não repete as que já têm)

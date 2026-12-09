@@ -60,10 +60,8 @@ Para que não volte a acontecer, este repositório inclui o ficheiro `.github/wo
    `https://<o-teu-utilizador>.github.io/esmero-app/`.
 4. No Supabase, vai a **Authentication → URL Configuration** e põe esse endereço em **Site URL**. É necessário para o botão "Esqueci-me da palavra-passe" funcionar.
 
-### 5. Importar os dados do Excel
-1. Abre o site e entra com a tua conta.
-2. Como a base de dados está vazia, a app abre as **Definições**.
-3. Carrega em **Importar cópia (JSON)** e escolhe `privado/esmero-dados-excel.json` (está no teu PC, nesta pasta).
+### 5. Dados
+Os dados ficam no Supabase. A app já não tem importar/exportar cópia: se for preciso uma cópia, usa **Exportar CSV** na página Pedidos ou os backups do próprio Supabase.
 
 ### 6. Manter o Supabase ativo
 No GitHub, vai a **Settings → Secrets and variables → Actions → New repository secret** e cria dois segredos:
@@ -79,11 +77,14 @@ No telemóvel, pode abrir o site e usar **Adicionar ao ecrã principal**. A app 
 ---
 
 ## Usar no dia a dia
-- **Novo pedido:** botão **+ Novo pedido** na página Pedidos. Preenche com os dados do Bambu Studio; o custo, o preço proposto e o lucro aparecem enquanto escreves.
+- **Novo pedido:** botão **+ Novo pedido** (no telemóvel, o **+** ao centro da barra de baixo). Preenche com os dados do Bambu Studio; o custo, o preço sugerido e o lucro aparecem no **Resumo** enquanto escreves.
+  O preço indica-se **por peça**; a app calcula o total (preço por peça × quantidade). Vazio = usa o preço sugerido.
+  Os campos menos usados (categoria, perfil, purga, mão-de-obra, extras, margem) estão em **Mais detalhes**.
   Para um pedido com várias peças, abre uma linha e carrega em **+ Outra peça neste pedido**.
 - **Pagamentos:** em cada linha, escolhe *Pago? = Sim / Não / Parcial*. No caso Parcial, indica o valor já pago.
 - **Mudar custos (energia, IVA, embalagem…):** em Definições, acrescenta uma **nova linha de parâmetros** com a data a partir da qual vale. Não alteres as linhas antigas: assim, os pedidos antigos mantêm os custos da altura.
-- **Cópias de segurança:** em Definições → **Exportar cópia (JSON)**. Convém fazê-lo de vez em quando.
+- **Filamentos:** em Materiais e despesas, indica só o preço de cada filamento (€/kg). Não é preciso registar compras nem stock.
+- **Início:** mostra o faturado, o lucro, o que falta receber, as próximas entregas e os avisos (mensagens novas, pagamentos em falta, manutenção). O resto está em **Ver análise completa**.
 
 ## Acompanhamento de encomendas pelos clientes
 Os clientes veem o estado da encomenda sem conta, numa página separada do login:
@@ -93,13 +94,17 @@ Os clientes veem o estado da encomenda sem conta, numa página separada do login
 Este passo cria a tabela e gera um código único (`ESM-XXXX-XXXX`) para cada encomenda que já existe.
 Antes disso, em Definições aparece "Ainda não ativado".
 Se já o correste antes, volta a corrê-lo depois de atualizações: é seguro e converte os estados antigos para os novos.
+**Volta a corrê-lo agora** para ativar as mensagens dos clientes (cria a tabela `esmero_mensagens`).
 
 **No dia a dia:**
 - Ao criar uma encomenda, a app gera o código automaticamente. Os códigos nunca se repetem.
 - O cliente vê o **Estado** do pedido: é o mesmo campo que usas na app, por isso só o mudas uma vez.
   Os estados são: Orçamento → Encomenda recebida → Em fase de modelagem → Em produção → Acabamentos → Enviado → Recebido (ou Recusado / Cancelado).
   O estado vale para o pedido inteiro: ao mudá-lo numa peça, muda nas outras peças com o mesmo ID (as recusadas/canceladas ficam como estão).
-- Na secção **Acompanhamento do cliente** do pedido podes ainda indicar uma **previsão de entrega** e escrever uma **mensagem** para o cliente.
+- Na secção **Cliente** do pedido podes ainda indicar uma **previsão de entrega** e escrever uma **nota / resposta** para o cliente.
+- **Mensagens dos clientes:** na página de acompanhamento, o cliente pode escrever-te (até 500 caracteres; máximo 5 por hora e 15 por dia por encomenda).
+  As mensagens novas aparecem com um número em **Pedidos**, nos **Avisos** do Início e dentro do pedido. Ficam marcadas como lidas quando abres o pedido.
+  Para responder, escreve na **nota / resposta** do pedido: aparece na página do cliente.
 - Se mudares o nome de um cliente na página Clientes, os pedidos dele (e a página de acompanhamento) passam a ter o nome novo.
 - Para enviar o código, usa **Enviar ao cliente** (telemóvel) ou **Copiar link**. O link já leva o código e abre logo o estado.
 - O cliente só vê o nome dele, as peças e as quantidades, o estado e a tua mensagem. **Nunca vê preços nem custos.**
@@ -115,7 +120,7 @@ Depois abre <http://localhost:5173>. Com `js/config.js` vazio, a app funciona em
 | Ficheiro | Para que serve |
 |---|---|
 | `index.html` | Página e ecrã de carregamento com o logo |
-| `css/app.css` | Estilo "Pragmatic" com a paleta do logo (creme e castanho), tema claro e escuro, telemóvel |
+| `css/app.css` | Estilo com a paleta do logo (creme e castanho), tema claro e escuro, telemóvel |
 | `js/calc.js` | Todas as fórmulas do Excel |
 | `js/store.js` | Guardar e ler dados (Supabase ou modo local) |
 | `js/app.js` | Ecrãs da aplicação |
@@ -124,3 +129,6 @@ Depois abre <http://localhost:5173>. Com `js/config.js` vazio, a app funciona em
 | `supabase/tracking.sql` | Acompanhamento de encomendas pelos clientes |
 | `acompanhar/` | Página pública onde os clientes introduzem o código |
 | `js/seed.js`, `privado/` | Dados do Excel: **só locais, não publicados** |
+
+## Voltar ao visual antigo
+O visual anterior ao redesenho está guardado no ramo `backup-visual-antigo` (e na tag `visual-antigo`).

@@ -56,7 +56,11 @@
   const lerTrack = () => JSON.parse(localStorage.getItem(LS_TRACK) || '[]');
   const gravarTrack = (l) => localStorage.setItem(LS_TRACK, JSON.stringify(l));
   // Erro "tabela não existe" → o tracking.sql ainda não foi corrido
+  const LS_MSG = 'esmero-mensagens-v1';
+  const lerMsg = () => JSON.parse(localStorage.getItem(LS_MSG) || '[]');
+  const gravarMsg = (l) => localStorage.setItem(LS_MSG, JSON.stringify(l));
   const semTabela = (e) => /esmero_tracking|PGRST205|42P01|does not exist|schema cache/i.test((e && (e.code + ' ' + e.message)) || '');
+  const semTabelaMsg = (e) => /esmero_mensagens|PGRST205|42P01/i.test((e && (e.code + ' ' + e.message)) || '');
 
   const local = {
     async carregarTracking() { return lerTrack(); },
@@ -79,7 +83,22 @@
       return l[i];
     },
     async apagarTracking(pedido) { gravarTrack(lerTrack().filter((t) => t.pedido !== pedido)); },
-    async consultarTracking(codigo) { return lerTrack().find((t) => t.codigo === codigo) || null; },
+    async consultarTracking(codigo) {
+      const t = lerTrack().find((x) => x.codigo === codigo);
+      return t ? { ...t, mensagens: lerMsg().filter((m) => m.codigo === codigo).map((m) => ({ texto: m.texto, data: m.criada_em })) } : null;
+    },
+    async carregarMensagens() { return lerMsg(); },
+    async enviarMensagem(codigo, texto) {
+      texto = String(texto || '').trim();
+      if (!texto) return { ok: false, erro: 'vazia' };
+      if (texto.length > 500) return { ok: false, erro: 'longa' };
+      if (!lerTrack().some((t) => t.codigo === codigo)) return { ok: false, erro: 'codigo' };
+      const l = lerMsg();
+      l.push({ id: Date.now(), codigo, texto, criada_em: new Date().toISOString(), lida: false });
+      gravarMsg(l);
+      return { ok: true };
+    },
+    async marcarMensagensLidas(codigo) { gravarMsg(lerMsg().map((m) => (m.codigo === codigo ? { ...m, lida: true } : m))); },
 
     async iniciar() { return { modo: 'local', sessao: { email: 'modo local' } }; },
     async carregar() {
@@ -160,6 +179,20 @@
       if (error) throw error;
       return data;
     },
+    async carregarMensagens() {
+      const { data, error } = await sb.from('esmero_mensagens').select('*').order('criada_em');
+      if (error) { if (semTabelaMsg(error)) { const e = new Error('mensagens-indisponiveis'); e.semTabela = true; throw e; } throw error; }
+      return data;
+    },
+    async enviarMensagem(codigo, texto) {
+      const { data, error } = await sb.rpc('enviar_mensagem', { p_codigo: codigo, p_texto: texto });
+      if (error) throw error;
+      return data;
+    },
+    async marcarMensagensLidas(codigo) {
+      const { error } = await sb.from('esmero_mensagens').update({ lida: true }).eq('codigo', codigo).eq('lida', false);
+      if (error) throw error;
+    },
     async carregar() {
       const db = vazioDB();
       const { data, error } = await sb.from('esmero_registos').select('id,tipo,dados');
@@ -190,6 +223,7 @@
         .on('postgres_changes', { event: '*', schema: 'public', table: 'esmero_registos' }, () => fn());
       // Só subscreve o tracking se a tabela existir (senão o canal inteiro falha)
       if (opcoes.tracking) canalRT = canalRT.on('postgres_changes', { event: '*', schema: 'public', table: 'esmero_tracking' }, () => fn());
+      if (opcoes.mensagens) canalRT = canalRT.on('postgres_changes', { event: '*', schema: 'public', table: 'esmero_mensagens' }, () => fn());
       canalRT = canalRT.subscribe();
     },
   };

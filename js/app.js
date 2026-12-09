@@ -16,8 +16,10 @@
     periodo: { de: `${anoAtual()}-01-01`, ate: `${anoAtual()}-12-31`, preset: 'ano' },
     filtroPedidos: { texto: '', estado: 'todos', pagamento: 'todos' },
     verTabelaMensal: false, modalAberto: false, recarregarPendente: false,
-    orc: null,
+    orc: null, mensagens: [], mensagensOk: false, analiseAberta: false,
   };
+  const dataHora = (iso) => (iso ? new Date(iso).toLocaleString('pt-PT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+  const naoLidas = (codigo) => (S.mensagens || []).filter((m) => !m.lida && (!codigo || m.codigo === codigo)).length;
 
   // ---------- Formatação ----------
   const fEur = new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR' });
@@ -44,23 +46,24 @@
   function botaoTema() {
     const escuro = temaAtual() === 'escuro';
     const rot = escuro ? 'Mudar para tema claro' : 'Mudar para tema escuro';
-    return `<button class="tema-btn" id="tema" type="button" aria-label="${rot}" title="${rot}">${escuro ? ICONE_SOL : ICONE_LUA}</button>`;
+    return `<button class="tema-btn" type="button" aria-label="${rot}" title="${rot}">${escuro ? ICONE_SOL : ICONE_LUA}</button>`;
   }
   function definirTema(t) {
     document.documentElement.dataset.tema = t;
     try { localStorage.setItem('esmero-tema', t); } catch (e) {}
     const m = document.querySelector('meta[name=theme-color]');
-    if (m) m.content = t === 'escuro' ? '#1C1712' : '#FAF8F3';
+    if (m) m.content = t === 'escuro' ? '#16120E' : '#F7F4EC';
   }
   function ligarTema() {
-    const b = $('#tema');
-    if (!b) return;
-    b.onclick = () => {
-      definirTema(temaAtual() === 'escuro' ? 'claro' : 'escuro');
-      b.outerHTML = botaoTema();
-      ligarTema();
-      $('#tema').focus();
-    };
+    $$('.tema-btn').forEach((b) => {
+      b.onclick = () => {
+        definirTema(temaAtual() === 'escuro' ? 'claro' : 'escuro');
+        const lugar = b.parentElement;
+        $$('.tema-btn').forEach((x) => { x.outerHTML = botaoTema(); });
+        ligarTema();
+        $('.tema-btn', lugar)?.focus();
+      };
+    });
   }
   // Enquanto não escolheres um tema, a app acompanha o tema do sistema
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
@@ -68,8 +71,8 @@
     try { guardado = localStorage.getItem('esmero-tema'); } catch (err) {}
     if (guardado) return;
     document.documentElement.dataset.tema = e.matches ? 'escuro' : 'claro';
-    const b = $('#tema');
-    if (b) { b.outerHTML = botaoTema(); ligarTema(); }
+    $$('.tema-btn').forEach((b) => { b.outerHTML = botaoTema(); });
+    ligarTema();
   });
 
   function esconderSplash() {
@@ -101,6 +104,13 @@
       console.warn('Tracking indisponível', e);
       S.tracking = new Map(); S.trackingOk = false;
       S.trackingErro = e.semTabela ? 'sem-tabela' : (e.message || String(e));
+    }
+    try {
+      S.mensagens = await store.carregarMensagens();
+      S.mensagensOk = true;
+    } catch (e) {
+      if (!e.semTabela) console.warn('Mensagens indisponíveis', e);
+      S.mensagens = []; S.mensagensOk = false;
     }
   }
 
@@ -315,7 +325,7 @@
 
   // ---------- Estrutura ----------
   const ROTAS = [
-    ['dashboard', 'Dashboard'], ['pedidos', 'Pedidos'], ['clientes', 'Clientes'], ['orcamento', 'Orçamento rápido'],
+    ['dashboard', 'Início'], ['pedidos', 'Pedidos'], ['clientes', 'Clientes'], ['orcamento', 'Orçamento rápido'],
     ['custos', 'Materiais e despesas'], ['definicoes', 'Definições'],
   ];
   // Endereços antigos continuam a funcionar
@@ -327,9 +337,12 @@
     orcamento: '<rect x="5" y="2" width="14" height="20"/><path d="M8 6h8M8 11h2M12 11h2M16 11v6M8 15h2M12 15h2M8 19h6"/>',
     clientes: '<circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-7 7-7s7 3 7 7M16 4a4 4 0 0 1 0 8M18 14c2.5 1 4 3.5 4 7"/>',
     mais: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+    custos: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6"/>',
+    definicoes: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
+    novo: '<path d="M12 5v14M5 12h14" stroke-width="2.4" stroke-linecap="round"/>',
   };
   const icone = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">${ICONES[k]}</svg>`;
-  const NAV_INFERIOR = [['dashboard', 'Início'], ['pedidos', 'Pedidos'], ['orcamento', 'Orçamento'], ['clientes', 'Clientes']];
+  const NAV_INFERIOR = [['dashboard', 'Início'], ['pedidos', 'Pedidos'], ['clientes', 'Clientes']];
   const NAV_MAIS = ROTAS.filter(([k]) => !NAV_INFERIOR.some(([n]) => n === k));
   const ehMovel = () => window.matchMedia('(max-width: 760px)').matches;
 
@@ -387,19 +400,28 @@
     const rota = rotaAtual();
     const app = $('#app');
     const y = window.scrollY;
-    app.innerHTML = `
-      ${S.modo === 'local' ? '<div class="aviso-local">Modo local — os dados ficam só neste browser. Liga o Supabase (ver LEIA-ME) para partilhar.</div>' : ''}
-      <header class="topo"><div class="topo-linha">
-        <a class="marca" href="#dashboard"><img src="img/icon-192.png" alt=""><span><b>ESMERO</b><small>3D Printing</small></span></a>
-        <nav class="tabs" aria-label="Secções">${ROTAS.map(([k, n]) => `<a href="#${k}" class="${k === rota ? 'ativo' : ''}">${n}</a>`).join('')}</nav>
-        <div class="utilizador">${botaoTema()}<span class="sync ${S.modo === 'local' ? 'local' : ''}">${S.modo === 'local' ? 'Local' : esc(S.sessao?.email || '')}</span>
+    const nl = naoLidas();
+    const badge = (k) => (k === 'pedidos' && nl ? `<span class="badge" title="${nl} mensagem(ns) nova(s) de clientes">${nl}</span>` : '');
+    const marca = '<a class="marca" href="#dashboard"><img src="img/icon-192.png" alt=""><span><b>ESMERO</b><small>3D Printing</small></span></a>';
+    const linkInf = ([k, n]) => `<a href="#${k}" class="${k === rota ? 'ativo' : ''}" ${k === rota ? 'aria-current="page"' : ''}>${icone(k)}<span>${n}</span>${badge(k)}</a>`;
+    const maisAtivo = NAV_MAIS.find(([k]) => k === rota);
+    app.innerHTML = `<div class="casca">
+      <aside class="lateral">${marca}
+        <nav aria-label="Secções">${ROTAS.map(([k, n]) => `<a href="#${k}" class="${k === rota ? 'ativo' : ''}" ${k === rota ? 'aria-current="page"' : ''}>${icone(k)}<span>${n}</span>${badge(k)}</a>`).join('')}</nav>
+        <div class="fim"><div class="conta">${S.modo === 'local' ? '<span class="badge-local" title="Os dados ficam só neste browser">Modo local</span>' : `<span title="${esc(S.sessao?.email || '')}">${esc(S.sessao?.email || '')}</span>`}${botaoTema()}</div>
           ${S.modo !== 'local' ? '<button class="btn ghost peq" id="sair">Sair</button>' : ''}</div>
-      </div></header>
-      <main id="vista"></main>
+      </aside>
+      <div class="conteudo">
+        <header class="topo-movel">${marca}${botaoTema()}</header>
+        <main id="vista"></main>
+      </div></div>
       <nav class="nav-inferior" aria-label="Navegação principal">
-        ${NAV_INFERIOR.map(([k, n]) => `<a href="#${k}" class="${k === rota ? 'ativo' : ''}" ${k === rota ? 'aria-current="page"' : ''}>${icone(k)}<span>${n}</span></a>`).join('')}
-        <button type="button" id="btn-mais" class="${NAV_MAIS.some(([k]) => k === rota) ? 'ativo' : ''}" aria-haspopup="dialog" aria-expanded="false" aria-label="${NAV_MAIS.some(([k]) => k === rota) ? `Mais, atual: ${NAV_MAIS.find(([k]) => k === rota)[1]}` : 'Mais secções'}">${icone('mais')}<span>Mais</span></button>
+        ${linkInf(NAV_INFERIOR[0])}${linkInf(NAV_INFERIOR[1])}
+        <button type="button" class="novo" id="nav-novo" aria-label="Novo pedido"><span class="circ">${icone('novo')}</span></button>
+        ${linkInf(NAV_INFERIOR[2])}
+        <button type="button" id="btn-mais" class="${maisAtivo ? 'ativo' : ''}" aria-haspopup="dialog" aria-expanded="false" aria-label="${maisAtivo ? `Mais, atual: ${maisAtivo[1]}` : 'Mais secções'}">${icone('mais')}<span>Mais</span></button>
       </nav>`;
+    $('#nav-novo').onclick = () => irENovoPedido();
     $('#btn-mais').onclick = abrirMais;
     ligarTema();
     const sair = $('#sair');
@@ -562,31 +584,42 @@
         { t: 'Margem', n: 1, f: (x) => pct(x.margem) }, { t: '% receita', n: 1, f: (x) => pct(x.pct) },
       ], linhas, { vazio: 'Sem vendas no período.' })}</div>`;
     };
+    const grupos = new Map();
+    for (const l of S.calc) { if (!grupos.has(l.pedido)) grupos.set(l.pedido, []); grupos.get(l.pedido).push(l); }
+    const ativos = [], orcs = [], porPagar = [];
+    for (const [id, ls] of grupos) {
+      const est = estadoCliente(ls);
+      const tr = S.tracking?.get(id);
+      const x = { id, ls, est, tr, cliente: ls[0].cliente, previsao: tr?.previsao || '', falta: ls.reduce((s, l) => s + l.c.falta, 0) };
+      if (ETAPAS_CLIENTE.includes(est) && est !== 'Recebido') ativos.push(x);
+      if (est === 'Orçamento') orcs.push(x);
+      if (est === 'Recebido' && x.falta > 0.005) porPagar.push(x);
+    }
+    ativos.sort((p, q) => (p.previsao || '9999').localeCompare(q.previsao || '9999') || String(p.id).localeCompare(String(q.id)));
+    const pecas = (ls) => ls.map((l) => l.descricao).filter(Boolean).join(', ') || `${ls.length} peça(s)`;
+    const li = (x, sub, dir) => `<li class="clicavel" data-pedido="${esc(x.id)}" tabindex="0"><div class="t"><b>${esc(x.cliente || 'Sem cliente')} · ${esc(x.id)}</b><span>${esc(sub)}</span></div>${dir}</li>`;
+    const comMsg = [...grupos.keys()].map((id) => ({ id, tr: S.tracking?.get(id) })).filter((x) => x.tr && naoLidas(x.tr.codigo));
+    const avisos = [
+      ...comMsg.map((x) => li({ id: x.id, cliente: grupos.get(x.id)[0].cliente }, 'Mensagem nova do cliente', `<span class="tag aviso">${naoLidas(x.tr.codigo)} nova(s)</span>`)),
+      ...porPagar.map((x) => li(x, 'Entregue, mas ainda não pago', `<span class="tag mau num">${eur(x.falta)}</span>`)),
+      ...orcs.slice(0, 5).map((x) => li(x, 'Orçamento à espera de resposta', '<span class="tag neutro">Orçamento</span>')),
+      ...(i.atraso ? [`<li><div class="t"><b>Manutenção da impressora</b><span>${num(i.atraso)} tarefa(s) em atraso — ver em "Análise completa"</span></div><span class="tag mau">Atraso</span></li>`] : []),
+    ];
     v.innerHTML = `
-      <div class="cab-pagina"><div><h1>Dashboard</h1><p>Só contam como venda os pedidos de "Encomenda recebida" a "Recebido" (exceto as métricas de conversão).</p></div>
+      <div class="cab-pagina"><h1>Início</h1>
         <a class="btn" href="#pedidos" id="novo-dash">+ Novo pedido</a></div>
       ${seletorPeriodo()}
-      <section class="seccao" style="margin-top:0"><h3>Resumo</h3><div class="kpis">
-        ${kpi('Receita c/ IVA', eur(d.receitaCom), `${eur(d.receita)} sem IVA`, 'destaque')}
-        ${kpi('Lucro líquido', eur(d.lucroLiquido), `Lucro bruto ${eur(d.lucro)} − despesas ${eur(d.despOp)}`, 'escuro')}
-        ${kpi('Margem média', pct(d.margem, 1), 'Lucro bruto ÷ receita s/ IVA')}
-        ${kpi('Pedidos ganhos', num(d.ganhos), `${num(d.pecas)} peças · conversão ${pct(d.conversao)}`)}
-      </div></section>
-      <section class="seccao"><h3>Dinheiro e investimento</h3><div class="kpis">
-        ${kpi('Falta receber', eur(d.faltaReceber), `Recebido: ${eur(d.recebido)}`, d.faltaReceber > 0 ? 'destaque' : '')}
-        ${kpi('Pedidos em aberto', num(d.emAberto), 'Orçamentos e encomendas por entregar')}
-        ${kpi('IVA a entregar', eur(d.ivaEntregar), '0 se isento')}
-        ${kpi('Payback restante', d.payback === null ? '—' : num(d.payback, 1) + ' meses', `${pct(d.recuperadoPct, 1)} do investimento recuperado`)}
-      </div></section>
-      <section class="seccao"><h3>Impressora</h3><div class="kpis">
-        ${kpi('Horas de impressão', num(i.horas, 1) + ' h', `${num(i.placas)} placas · ${num(i.falhadas)} falhadas`)}
-        ${kpi('Lucro por hora de máquina', eur(d.lucroHora), '€ ganhos por hora a imprimir')}
-        ${kpi('Taxa de falhas', pct(i.taxaFalhasReal, 1), `Prevista nos custos: ${pct(i.taxaFalhasParam)}`)}
-        ${kpi('Filamento consumido', num(i.filKg, 2) + ' kg', `Energia: ${num(i.kwh, 1)} kWh · ${eur(i.cEn)}`)}
-        ${kpi('Vida útil consumida', pct(i.vidaPct, 1), `${num(i.horasTotal, 1)} h de ${num(i.vidaUtil)} h (desde sempre)`)}
-        ${kpi('Manutenção em atraso', num(i.atraso), i.atraso ? 'Ver plano de manutenção abaixo' : 'Tudo em dia', i.atraso ? 'destaque' : '')}
-      </div></section>
-      <section class="seccao"><div class="cab-pagina" style="margin-bottom:8px"><h3>Evolução mensal ${ano}</h3>
+      <div class="kpis quatro">
+        ${kpi('Faturado c/ IVA', eur(d.receitaCom), `${eur(d.receita)} sem IVA`, 'destaque')}
+        ${kpi('Lucro líquido', eur(d.lucroLiquido), `Margem ${pct(d.margem, 1)}`)}
+        ${kpi('Por receber', eur(d.faltaReceber), `Já recebido ${eur(d.recebido)}`)}
+        ${kpi('Encomendas em curso', num(ativos.length), `${num(orcs.length)} orçamento(s) pendente(s)`)}
+      </div>
+      <section class="seccao duas">
+        <div class="cartao"><h3>Próximas entregas</h3>${ativos.length ? `<ul class="lista">${ativos.slice(0, 6).map((x) => li(x, `${pecas(x.ls)}${x.previsao ? ' · previsão ' + dataPT(x.previsao) : ''}`, tagEstado(x.est))).join('')}</ul>` : '<p class="vazio-curto">Nenhuma encomenda em curso.</p>'}</div>
+        <div class="cartao"><h3>Avisos</h3>${avisos.length ? `<ul class="lista">${avisos.join('')}</ul>` : '<p class="vazio-curto">Está tudo em dia.</p>'}</div>
+      </section>
+      <section class="seccao cartao"><div class="cab-pagina" style="margin-bottom:8px"><h3>Evolução mensal ${ano}</h3>
         <button class="btn ghost peq" id="tog-tab">${S.verTabelaMensal ? 'Ver gráfico' : 'Ver tabela'}</button></div>
         ${S.verTabelaMensal ? tabela([
           { t: 'Mês', f: (x) => MESES[+x.mes.slice(5) - 1] }, { t: 'Receita s/ IVA', n: 1, f: (x) => eur(x.receita) },
@@ -594,46 +627,84 @@
           { t: 'Pedidos', n: 1, f: (x) => x.pedidos }, { t: 'Horas impressão', n: 1, f: (x) => num(x.horas, 1) }, { t: 'Lucro acumulado', n: 1, f: (x) => eur(x.acum) },
         ], mensal, { rodape: ['Total', eur(mensal.reduce((a, b) => a + b.receita, 0)), eur(mensal.reduce((a, b) => a + b.custo, 0)), eur(mensal.reduce((a, b) => a + b.lucro, 0)), '', mensal.reduce((a, b) => a + b.pedidos, 0), num(mensal.reduce((a, b) => a + b.horas, 0), 1), ''] }) : graficoMensal(mensal)}
       </section>
+      <details class="analise" id="analise" ${S.analiseAberta ? 'open' : ''}><summary>Ver análise completa</summary>
+      <section class="seccao"><h3>Vendas e investimento</h3><div class="kpis">
+        ${kpi('Margem média', pct(d.margem, 1), 'Lucro bruto ÷ receita s/ IVA')}
+        ${kpi('Pedidos ganhos', num(d.ganhos), `${num(d.pecas)} peças · conversão ${pct(d.conversao)}`)}
+        ${kpi('IVA a entregar', eur(d.ivaEntregar), '0 se isento')}
+        ${kpi('Payback restante', d.payback === null ? '—' : num(d.payback, 1) + ' meses', `${pct(d.recuperadoPct, 1)} do investimento recuperado`)}
+      </div></section>
+      <section class="seccao"><h3>Impressora</h3><div class="kpis">
+        ${kpi('Horas de impressão', num(i.horas, 1) + ' h', `${num(i.placas)} placas · ${num(i.falhadas)} falhadas`)}
+        ${kpi('Lucro por hora de máquina', eur(d.lucroHora), '€ ganhos por hora a imprimir')}
+        ${kpi('Vida útil consumida', pct(i.vidaPct, 1), `${num(i.horasTotal, 1)} h de ${num(i.vidaUtil)} h (desde sempre)`)}
+        ${kpi('Manutenção em atraso', num(i.atraso), i.atraso ? 'Ver plano de manutenção abaixo' : 'Tudo em dia', i.atraso ? 'destaque' : '')}
+      </div></section>
       <section class="seccao duas">
-        <div><h3 style="margin-bottom:12px">Decomposição do custo</h3>${barrasH(d.custos)}</div>
-        ${grupoTab('Por canal', d.porCanal)}
+        ${grupoTab('Por canal', d.porCanal)}${grupoTab('Por categoria', d.porCategoria)}
       </section>
-      <section class="seccao duas">${grupoTab('Por categoria', d.porCategoria)}${grupoTab('Por material', d.porMaterial)}</section>
-      ${secaoManutencao(m)}`;
+      ${secaoManutencao(m)}</details>`;
+    $('#analise').addEventListener('toggle', (e) => { S.analiseAberta = e.target.open; });
+    $$('[data-pedido]', v).forEach((el) => {
+      const abrir = () => abrirPedidoId(el.dataset.pedido);
+      el.onclick = abrir;
+      el.onkeydown = (e) => { if (e.key === 'Enter') abrir(); };
+    });
     ligarPeriodo();
     ligarManutencao(v, m);
     $('#tog-tab').onclick = () => { S.verTabelaMensal = !S.verTabelaMensal; render(); };
-    $('#novo-dash').onclick = (e) => { e.preventDefault(); location.hash = '#pedidos'; setTimeout(() => editarPedido(null), 0); };
+    $('#novo-dash').onclick = (e) => { e.preventDefault(); irENovoPedido(); };
     if (!S.verTabelaMensal) ligarTooltipMensal(mensal);
   };
 
+  function irENovoPedido() {
+    if (rotaAtual() === 'pedidos') return editarPedido(null);
+    window.addEventListener('hashchange', () => setTimeout(() => editarPedido(null), 0), { once: true });
+    location.hash = '#pedidos';
+  }
+
+  function abrirPedidoId(id) {
+    const l = S.db.pedido.filter((p) => p.pedido === id).sort((p, q) => C.N(p.ordem) - C.N(q.ordem))[0];
+    if (l) editarPedido(l);
+  }
+
   // ---------- Pedidos ----------
-  const L = () => S.db.listas || {};
+  // Listas fixas (já não são editáveis em Definições). Categorias aceitam texto livre com sugestões.
+  const CATEGORIAS_PECA = ['Decoração', 'Utilitário', 'Brinde/Promo', 'Peça técnica', 'Protótipo', 'Molde', 'Saúde/Farmácia', 'Personalizado', 'Miniaturas', 'Outros'];
+  const CATEGORIAS_DESPESA = ['Equipamento', 'Ferramentas', 'Peças de substituição', 'Software', 'Marketing', 'Embalagens', 'Transporte', 'Outros'];
+  const unicos = (...l) => [...new Set(l.flat().filter(Boolean))];
+  const L = () => ({
+    pago: ['Não', 'Parcial', 'Sim'],
+    tiposCliente: ['Particular', 'Empresa'],
+    tiposDespesa: ['Despesa operacional', 'Investimento'],
+    categorias: unicos(CATEGORIAS_PECA, S.db.pedido.map((p) => p.categoria)),
+    categoriasDespesa: unicos(CATEGORIAS_DESPESA, S.db.despesa.map((d) => d.categoria)),
+  });
   const camposPedido = () => [
-    { grupo: 'Pedido', k: 'pedido', label: 'ID do pedido', tipo: 'datalist', ops: () => [...new Set(S.db.pedido.map((p) => p.pedido))], ajuda: 'Linhas com o mesmo ID formam um pedido' },
+    { grupo: 'Pedido', k: 'pedido', label: 'ID do pedido', tipo: 'datalist', ops: () => [...new Set(S.db.pedido.map((p) => p.pedido))] },
     { grupo: 'Pedido', k: 'data', label: 'Data', tipo: 'date' },
     { grupo: 'Pedido', k: 'cliente', label: 'Cliente', tipo: 'datalist', ops: () => S.db.cliente.map((c) => c.nome) },
     { grupo: 'Pedido', k: 'canal', label: 'Canal', tipo: 'select', ops: () => S.db.canal.map((c) => c.nome) },
-    { grupo: 'Pedido', k: 'estado', label: 'Estado', tipo: 'select', ops: () => ESTADOS_PEDIDO, ajuda: 'Vale para o pedido inteiro e é o que o cliente vê' },
+    { grupo: 'Pedido', k: 'estado', label: 'Estado', tipo: 'select', ops: () => ESTADOS_PEDIDO },
     { grupo: 'Pedido', k: 'pago', label: 'Pago?', tipo: 'select', ops: () => L().pago },
-    { grupo: 'Pedido', k: 'valorPago', label: 'Valor já pago (€)', tipo: 'number', ajuda: 'Só se Parcial' },
+    { grupo: 'Pedido', k: 'valorPago', label: 'Valor já pago (€)', tipo: 'number', placeholder: 'só se Parcial' },
     { grupo: 'Peça', k: 'descricao', label: 'Peça / descrição', tipo: 'text', largo: 1 },
-    { grupo: 'Peça', k: 'categoria', label: 'Categoria', tipo: 'select', ops: () => L().categorias, vazio: '—' },
+    { grupo: 'Peça', k: 'categoria', label: 'Categoria', tipo: 'datalist', ops: () => L().categorias, av: 1 },
     { grupo: 'Peça', k: 'material', label: 'Material', tipo: 'select', ops: () => S.db.material.map((m) => m.nome) },
     { grupo: 'Peça', k: 'cor', label: 'Cor', tipo: 'text' },
     { grupo: 'Peça', k: 'qtd', label: 'Quantidade (peças)', tipo: 'number' },
-    { grupo: 'Peça', k: 'pecasPlaca', label: 'Peças por placa', tipo: 'number' },
-    { grupo: 'Peça', k: 'perfil', label: 'Perfil de impressão', tipo: 'text', largo: 1 },
+    { grupo: 'Peça', k: 'precoPeca', label: 'Preço por peça c/ IVA (€)', tipo: 'number', placeholder: 'vazio = sugerido' },
     { grupo: 'Do Bambu Studio (por placa)', k: 'tempoPlaca', label: 'Tempo por placa (h)', tipo: 'number' },
     { grupo: 'Do Bambu Studio (por placa)', k: 'pesoPlaca', label: 'Peso por placa (g)', tipo: 'number' },
-    { grupo: 'Do Bambu Studio (por placa)', k: 'purgaPlaca', label: 'Purga / flush por placa (g)', tipo: 'number' },
-    { grupo: 'Do Bambu Studio (por placa)', k: 'placasFalhadas', label: 'Placas falhadas', tipo: 'number' },
-    { grupo: 'Trabalho e extras', k: 'moPlacaMin', label: 'Mão-de-obra por placa (min)', tipo: 'number' },
-    { grupo: 'Trabalho e extras', k: 'posPecaMin', label: 'Pós-processamento por peça (min)', tipo: 'number' },
-    { grupo: 'Trabalho e extras', k: 'embalagens', label: 'Nº embalagens', tipo: 'number' },
-    { grupo: 'Trabalho e extras', k: 'extras', label: 'Extras (€)', tipo: 'number' },
-    { grupo: 'Preço', k: 'margemAlvo', label: 'Margem alvo (%)', tipo: 'pct', placeholder: 'vazio = do canal' },
-    { grupo: 'Preço', k: 'precoFinal', label: 'Preço final acordado c/ IVA (€)', tipo: 'number', placeholder: 'vazio = proposto' },
+    { grupo: 'Do Bambu Studio (por placa)', k: 'pecasPlaca', label: 'Peças por placa', tipo: 'number' },
+    { grupo: 'Peça', k: 'perfil', label: 'Perfil de impressão', tipo: 'text', largo: 1, av: 1 },
+    { grupo: 'Impressão', k: 'purgaPlaca', label: 'Purga / flush por placa (g)', tipo: 'number', av: 1 },
+    { grupo: 'Impressão', k: 'placasFalhadas', label: 'Placas falhadas', tipo: 'number', av: 1 },
+    { grupo: 'Trabalho e extras', k: 'moPlacaMin', label: 'Mão-de-obra por placa (min)', tipo: 'number', av: 1 },
+    { grupo: 'Trabalho e extras', k: 'posPecaMin', label: 'Pós-processamento por peça (min)', tipo: 'number', av: 1 },
+    { grupo: 'Trabalho e extras', k: 'embalagens', label: 'Nº embalagens', tipo: 'number', av: 1 },
+    { grupo: 'Trabalho e extras', k: 'extras', label: 'Extras (€)', tipo: 'number', av: 1 },
+    { grupo: 'Preço', k: 'margemAlvo', label: 'Margem alvo (%)', tipo: 'pct', placeholder: 'vazio = do canal', av: 1 },
   ];
 
   function formAgrupado(campos, rec) {
@@ -655,12 +726,10 @@
     const tmp = { ...S.db, pedido: [...S.db.pedido.filter((x) => x.id !== l.id), l] };
     const c = C.calcularPedidos(tmp).find((x) => x.id === l.id).c;
     return `<div class="calc-ao-vivo">
-      ${kpi('Custo total', eur(c.custo), `${eur(c.custoPeca)} / peça`)}
-      ${kpi('Preço proposto c/ IVA', eur(c.propostoCom), `${eur(c.propostoPeca)} / peça · margem ${pct(c.margem)}`)}
-      ${kpi('Preço final c/ IVA', eur(c.final), '', 'destaque')}
-      ${kpi('Lucro', eur(c.lucro), `Margem real ${pct(c.margemReal, 1)}`, 'escuro')}
-      ${kpi('Impressão', num(c.horas, 1) + ' h', `${c.placas} placa(s) · ${num(c.filG)} g`)}
-      ${kpi('Pagamento', esc(c.situacao), c.venda ? `Falta ${eur(c.falta)}` : 'Não conta como venda')}
+      ${kpi('Preço sugerido', eur(c.propostoPeca) + ' /peça', `${eur(c.propostoCom)} no total · margem ${pct(c.margem)}`)}
+      ${kpi('Total a cobrar', eur(c.final), `${eur(c.finalPeca)} por peça × ${num(l.qtd)}`, 'destaque')}
+      ${kpi('Custo', eur(c.custo), `${eur(c.custoPeca)} por peça · ${num(c.horas, 1)} h de impressão`)}
+      ${kpi('Lucro', eur(c.lucro), `Margem ${pct(c.margemReal, 1)}`, 'escuro')}
     </div>
     <details style="margin-top:12px"><summary class="muted" style="cursor:pointer">Ver decomposição do custo</summary>
       <div class="lista-chave" style="margin-top:8px">
@@ -677,16 +746,20 @@
       return `<div class="grupo-form"><h3>Acompanhamento do cliente</h3><p class="muted">${S.trackingErro === 'sem-tabela'
         ? 'Ainda não ativado: corre o ficheiro supabase/tracking.sql no Supabase (ver LEIA-ME).' : 'Indisponível de momento.'}</p></div>`;
     }
-    return `<div class="grupo-form tracking-form"><h3>Acompanhamento do cliente</h3>
-      <p class="muted" style="margin-bottom:12px">O cliente vê o <b>Estado</b> do pedido (acima), a previsão, a nota e as peças — nunca os preços. Vale para o pedido inteiro.</p>
+    const msgs = t ? (S.mensagens || []).filter((m) => m.codigo === t.codigo).sort((p, q) => String(q.criada_em).localeCompare(String(p.criada_em))) : [];
+    const blocoMsgs = !t ? '' : `<div style="margin-bottom:16px"><h3 style="font-size:15px">Mensagens do cliente</h3>${msgs.length
+      ? `<div class="msgs">${msgs.map((m) => `<div class="msg ${m.lida ? '' : 'nova'}"><div class="quando">${esc(dataHora(m.criada_em))}${m.lida ? '' : '<span class="tag aviso">Nova</span>'}</div><p>${esc(m.texto)}</p></div>`).join('')}</div>`
+      : `<p class="muted">${S.mensagensOk || S.modo === 'local' ? 'Ainda sem mensagens. O cliente pode escrever-te na página de acompanhamento.' : 'Para receber mensagens, corre de novo o ficheiro supabase/tracking.sql no Supabase.'}</p>`}</div>`;
+    return `<div class="grupo-form tracking-form"><h3>Cliente</h3>
+      <p class="muted" style="margin-bottom:12px">O cliente vê o estado, a previsão, a nota e as peças — nunca os preços.</p>
       ${t ? `<div class="codigo-tracking"><div><span class="rot">Código</span><b class="num">${esc(t.codigo)}</b></div>
         <div class="acoes"><button type="button" class="btn ghost peq" data-a="copiar">Copiar link</button>
         ${navigator.share ? '<button type="button" class="btn ghost peq" data-a="partilhar">Enviar ao cliente</button>' : ''}
         <a class="btn ghost peq" href="${esc(urlPublica(t.codigo))}" target="_blank" rel="noopener">Ver página</a></div></div>`
         : '<p class="muted" style="margin-bottom:12px">O código é criado automaticamente quando guardares.</p>'}
-      <div class="grelha">
+      ${blocoMsgs}<div class="grelha">
         <div class="campo"><label for="t-previsao">Previsão de entrega</label><input id="t-previsao" name="t_previsao" type="date" value="${esc(t?.previsao || '')}"></div>
-        <div class="campo" style="grid-column: 1 / -1"><label for="t-nota">Nota para o cliente</label><textarea id="t-nota" name="t_nota" placeholder="Ex.: Já está a imprimir a segunda placa!">${esc(t?.nota || '')}</textarea></div>
+        <div class="campo" style="grid-column: 1 / -1"><label for="t-nota">Nota / resposta para o cliente</label><textarea id="t-nota" name="t_nota" placeholder="Ex.: Já está a imprimir a segunda placa!">${esc(t?.nota || '')}</textarea></div>
       </div></div>`;
   }
 
@@ -712,22 +785,42 @@
       tempoPlaca: '', pesoPlaca: '', purgaPlaca: 0, moPlacaMin: 0, posPecaMin: 0, embalagens: 0, extras: 0, margemAlvo: '', precoFinal: '', placasFalhadas: '',
       ...(base || {}),
     };
+    // Pedidos antigos só tinham o preço total: mostra-o por peça
+    if (C.N(rec.qtd) > 0 && (rec.precoPeca === undefined || rec.precoPeca === '') && rec.precoFinal !== undefined && rec.precoFinal !== '') {
+      rec.precoPeca = +(C.N(rec.precoFinal) / C.N(rec.qtd)).toFixed(4);
+      rec._ppAuto = rec.precoPeca;
+    }
     const form = abrirModal({
       titulo: novo ? 'Novo pedido' : `Pedido ${rec.pedido}`,
-      subtitulo: novo ? 'Preenche os dados; o custo e o preço calculam-se automaticamente.' : esc(rec.descricao),
-      corpo: `${formAgrupado(campos, rec)}${secaoTracking(S.tracking.get(rec.pedido) || null)}<div class="grupo-form"><h3>Cálculo</h3><div id="calc-pedido">${painelCalcPedido(rec)}</div></div>`,
+      subtitulo: novo ? '' : esc(rec.descricao),
+      corpo: `${formAgrupado(campos.filter((f) => !f.av), rec)}
+        <div class="grupo-form"><h3>Resumo</h3><div id="calc-pedido">${painelCalcPedido(rec)}</div></div>
+        <details class="mais-detalhes"><summary>Mais detalhes</summary><div class="dentro">${formAgrupado(campos.filter((f) => f.av), rec)}</div></details>
+        ${secaoTracking(S.tracking.get(rec.pedido) || null)}`,
       rodape: `<div class="acoes"><button class="btn" data-a="guardar">Guardar</button>
         ${!novo ? '<button class="btn ghost" data-a="peca">+ Outra peça neste pedido</button><button class="btn ghost" data-a="dup">Duplicar</button>' : ''}</div>
         ${!novo ? '<button class="btn perigo" data-a="apagar">Apagar linha</button>' : ''}`,
     });
+    const trAberto = S.tracking.get(rec.pedido);
+    if (trAberto && naoLidas(trAberto.codigo)) {
+      store.marcarMensagensLidas(trAberto.codigo).then(() => {
+        S.mensagens = S.mensagens.map((m) => (m.codigo === trAberto.codigo ? { ...m, lida: true } : m));
+        if (S.modalAberto) S.renderPendente = true; else render();
+      }).catch((e) => console.warn('Não foi possível marcar as mensagens como lidas', e));
+    }
     const atualizar = () => { $('#calc-pedido').innerHTML = painelCalcPedido(lerCampos(campos, form, rec)); };
     form.addEventListener('input', atualizar);
     form.addEventListener('change', atualizar);
     $('[data-a="guardar"]', form).onclick = async () => {
       const r = lerCampos(campos, form, rec);
       if (!r.pedido) return toast('Indica o ID do pedido', true);
+      // Se o preço por peça veio do total antigo e nada mudou, mantém o total exato
+      if (r.precoPeca === '' || r.precoPeca === undefined || r.precoPeca === null) r.precoFinal = '';
+      else if (r._ppAuto !== undefined && C.N(r.precoPeca) === r._ppAuto && C.N(r.qtd) === C.N(rec.qtd)) r.precoPeca = '';
+      else r.precoFinal = '';
+      delete r._ppAuto;
       if (r.cliente && !S.db.cliente.some((c) => c.nome === r.cliente)) {
-        await store.guardar('cliente', { id: store.novoId('C'), nome: r.cliente, tipo: 'Particular', localidade: '', canal: r.canal, contacto: '', origem: 'Real', notas: '' });
+        await store.guardar('cliente', { id: store.novoId('C'), nome: r.cliente, tipo: 'Particular', localidade: '', canal: r.canal, contacto: '', notas: '' });
       }
       // A secção de acompanhamento mostrava o pedido original; se o ID mudou para outro pedido que
       // já tinha código, não se aplica (evita copiar o estado de um pedido para outro).
@@ -784,7 +877,8 @@
       const r = lerCampos(campos, form, rec);
       fecharModal();
       const { id, ordem, ...resto } = r;
-      editarPedido(null, { ...resto, pedido: proximoIdPedido(), data: hojeISO(), estado: 'Orçamento', pago: 'Não', valorPago: '', precoFinal: '' });
+      delete resto._ppAuto;
+      editarPedido(null, { ...resto, pedido: proximoIdPedido(), data: hojeISO(), estado: 'Orçamento', pago: 'Não', valorPago: '', precoFinal: '', precoPeca: '' });
     };
     const a = $('[data-a="apagar"]', form);
     if (a) a.onclick = async () => {
@@ -826,15 +920,16 @@
     });
     const rows = [];
     for (const [id, ls] of ordenados) {
-      const tot = ls.reduce((s, l) => s + l.c.final, 0), lu = ls.reduce((s, l) => s + l.c.lucro, 0);
+      const tot = ls.reduce((s, l) => s + l.c.final, 0);
       const tr = S.tracking?.get(id);
-      rows.push({ __grupo: `${esc(id)} · ${esc(ls[0].cliente || 'sem cliente')} <span class="muted">· ${ls.length} linha(s) · ${eur(tot)} · lucro ${eur(lu)}</span>${tr ? ` <span class="tag neutro num" title="Código de acompanhamento · ${esc(tr.estado)}">${esc(tr.codigo)} · ${esc(tr.estado)}</span>` : ''}` });
+      const nm = tr ? naoLidas(tr.codigo) : 0;
+      rows.push({ __grupo: `${esc(id)} · ${esc(ls[0].cliente || 'sem cliente')} <span class="muted">· ${ls.length > 1 ? ls.length + ' peças · ' : ''}${eur(tot)}</span>${nm ? ` <span class="tag aviso">${nm} mensagem(ns) nova(s)</span>` : ''}` });
       rows.push(...ls.sort((a, b) => String(a.data).localeCompare(String(b.data))));
     }
     const vendas = linhas.filter((l) => l.c.venda);
     const chips = (nome, ops, atual) => `<div class="chips" data-filtro="${nome}">${ops.map(([k, n]) => `<button class="chip ${atual === k ? 'ativo' : ''}" data-k="${k}">${n}</button>`).join('')}</div>`;
     v.innerHTML = `
-      <div class="cab-pagina"><div><h1>Pedidos</h1><p>Registo de vendas e cálculo de preço. Clica numa linha para editar.</p></div>
+      <div class="cab-pagina"><h1>Pedidos</h1>
         <div class="acoes"><button class="btn ghost" id="csv">Exportar CSV</button><button class="btn" id="novo">+ Novo pedido</button></div></div>
       <div class="filtros">
         <div class="campo" style="min-width:240px;flex:1"><label for="busca">Procurar</label><input id="busca" type="search" placeholder="Cliente, peça, ID, cor…" value="${esc(f.texto)}"></div>
@@ -843,11 +938,10 @@
       </div>
       ${tabela([
         { t: 'Data', f: (l) => dataPT(l.data) }, { t: 'Peça', mob: 'titulo', f: (l) => `${esc(l.descricao)}<br><span class="muted">${esc([l.material, l.cor, l.categoria].filter(Boolean).join(' · '))}</span>` },
-        { t: 'Estado', f: (l) => tagEstado(l.estado) }, { t: 'Qtd', n: 1, f: (l) => num(l.qtd) }, { t: 'Custo', n: 1, mob: 'ocultar', f: (l) => eur(l.c.custo) },
-        { t: 'Proposto', n: 1, mob: 'ocultar', f: (l) => eur(l.c.propostoCom) }, { t: 'Preço final', n: 1, f: (l) => `<b>${eur(l.c.final)}</b>` },
-        { t: 'Lucro', n: 1, f: (l) => eur(l.c.lucro) }, { t: 'Margem', n: 1, mob: 'ocultar', f: (l) => pct(l.c.margemReal) }, { t: 'Pagamento', f: (l) => tagPagamento(l.c.situacao) },
+        { t: 'Estado', f: (l) => tagEstado(l.estado) }, { t: 'Qtd', n: 1, f: (l) => num(l.qtd) }, { t: 'Preço/peça', n: 1, f: (l) => eur(l.c.finalPeca) },
+        { t: 'Total', n: 1, f: (l) => `<b>${eur(l.c.final)}</b>` }, { t: 'Lucro', n: 1, f: (l) => eur(l.c.lucro) }, { t: 'Pagamento', f: (l) => tagPagamento(l.c.situacao) },
       ], rows, { clique: true, vazio: 'Nenhum pedido corresponde aos filtros.',
-        rodape: rows.length ? ['Vendas', '', '', num(vendas.reduce((s, l) => s + C.N(l.qtd), 0)), eur(vendas.reduce((s, l) => s + l.c.custo, 0)), '', eur(vendas.reduce((s, l) => s + l.c.final, 0)), eur(vendas.reduce((s, l) => s + l.c.lucro, 0)), '', `Falta ${eur(vendas.reduce((s, l) => s + l.c.falta, 0))}`] : null })}`;
+        rodape: rows.length ? ['Vendas', '', '', num(vendas.reduce((s, l) => s + C.N(l.qtd), 0)), '', eur(vendas.reduce((s, l) => s + l.c.final, 0)), eur(vendas.reduce((s, l) => s + l.c.lucro, 0)), `Falta ${eur(vendas.reduce((s, l) => s + l.c.falta, 0))}`] : null })}`;
     ligarCliques(v, rows, (l) => editarPedido(S.db.pedido.find((x) => x.id === l.id)));
     $('#novo').onclick = () => editarPedido(null);
     $('#csv').onclick = exportarCSV;
@@ -898,7 +992,7 @@
   const camposCliente = () => [
     { k: 'nome', label: 'Nome', tipo: 'text', obrigatorio: 1 }, { k: 'tipo', label: 'Tipo', tipo: 'select', ops: () => L().tiposCliente },
     { k: 'localidade', label: 'Localidade', tipo: 'text' }, { k: 'canal', label: 'Canal habitual', tipo: 'select', ops: () => S.db.canal.map((c) => c.nome) },
-    { k: 'contacto', label: 'Contacto', tipo: 'text' }, { k: 'origem', label: 'Origem', tipo: 'select', ops: () => L().origens },
+    { k: 'contacto', label: 'Contacto', tipo: 'text' },
     { k: 'notas', label: 'Notas', tipo: 'textarea', largo: 1 },
   ];
   // Quando o nome de um cliente muda, os pedidos dele passam a ter o nome novo (e a página de acompanhamento também)
@@ -938,18 +1032,17 @@
     if (mv) mv.onclick = async () => { const d = $('[name="destino"]', form).value; fecharModal(); await renomearClienteNosPedidos(nome, d); };
     $('[data-a="ficha"]', form).onclick = async () => {
       const l = S.db.pedido.find((x) => nomeCliente(x.cliente) === nome) || {};
-      if (await guardar('cliente', { id: store.novoId('C'), nome, tipo: 'Particular', localidade: '', canal: l.canal || '', contacto: '', origem: 'Real', notas: '' })) fecharModal();
+      if (await guardar('cliente', { id: store.novoId('C'), nome, tipo: 'Particular', localidade: '', canal: l.canal || '', contacto: '', notas: '' })) fecharModal();
     };
   }
 
   VISTAS.clientes = (v) => {
     const lista = C.clientes(S.db, S.calc).sort((a, b) => b.lucro - a.lucro);
-    v.innerHTML = `<div class="cab-pagina"><div><h1>Clientes</h1><p>Ordenados por lucro. As métricas calculam-se a partir dos pedidos.</p></div><button class="btn" id="novo">+ Novo cliente</button></div>
+    v.innerHTML = `<div class="cab-pagina"><h1>Clientes</h1><button class="btn" id="novo">+ Novo cliente</button></div>
       ${tabela([
-        { t: '#', mob: 'ocultar', f: (c) => lista.indexOf(c) + 1 }, { t: 'Cliente', mob: 'titulo', f: (c) => `<b>${esc(c.nome)}</b><br><span class="muted">${esc([c.tipo, c.localidade, c.contacto].filter(Boolean).join(' · '))}</span>` },
-        { t: 'Propostas', n: 1, f: (c) => c.propostas }, { t: 'Ganhos', n: 1, f: (c) => c.ganhos }, { t: 'Conversão', n: 1, f: (c) => pct(c.conversao) },
-        { t: 'Peças', n: 1, f: (c) => num(c.pecas) }, { t: 'Receita s/ IVA', n: 1, f: (c) => eur(c.receita) }, { t: 'Lucro', n: 1, f: (c) => eur(c.lucro) },
-        { t: 'Margem', n: 1, f: (c) => pct(c.margem) }, { t: 'Última', f: (c) => dataPT(c.ultima) }, { t: 'Falta pagar', n: 1, f: (c) => c.falta > 0.005 ? `<span class="tag mau">${eur(c.falta)}</span>` : '<span class="muted">—</span>' },
+        { t: 'Cliente', mob: 'titulo', f: (c) => `<b>${esc(c.nome)}</b><br><span class="muted">${esc([c.tipo, c.localidade, c.contacto].filter(Boolean).join(' · '))}</span>` },
+        { t: 'Encomendas', n: 1, f: (c) => c.ganhos }, { t: 'Faturado s/ IVA', n: 1, f: (c) => eur(c.receita) }, { t: 'Lucro', n: 1, f: (c) => eur(c.lucro) },
+        { t: 'Última', f: (c) => dataPT(c.ultima) }, { t: 'Falta pagar', n: 1, f: (c) => c.falta > 0.005 ? `<span class="tag mau">${eur(c.falta)}</span>` : '<span class="muted">—</span>' },
       ], lista, { clique: true, vazio: 'Ainda sem clientes.' })}`;
     const fichas = new Set(S.db.cliente.map((c) => nomeCliente(c.nome).toLowerCase()));
     const orfaos = new Map();
@@ -969,7 +1062,7 @@
     }
     ligarCliques($('.tabela-wrap', v) || v, lista, (c) => editarRegisto({ tipo: 'cliente', titulo: c.nome, campos: camposCliente(), rec: S.db.cliente.find((x) => x.id === c.id), descricao: `o cliente "${c.nome}"`,
       validar: nomeClienteLivre, depois: (r) => renomearClienteNosPedidos(c.nome, r.nome) }));
-    $('#novo').onclick = () => editarRegisto({ tipo: 'cliente', titulo: 'Novo cliente', novo: 1, validar: nomeClienteLivre, campos: camposCliente(), rec: { id: store.novoId('C'), tipo: 'Particular', origem: 'Real', canal: 'Direto' } });
+    $('#novo').onclick = () => editarRegisto({ tipo: 'cliente', titulo: 'Novo cliente', novo: 1, validar: nomeClienteLivre, campos: camposCliente(), rec: { id: store.novoId('C'), tipo: 'Particular', canal: 'Direto' } });
   };
 
   // ---------- Orçamento rápido ----------
@@ -1007,7 +1100,7 @@
   VISTAS.orcamento = (v) => {
     if (!S.orc) S.orc = { material: (S.db.material[0] || {}).nome, canal: 'Direto', qtd: 50, pecasPlaca: 10, tempoPlaca: 3.5, pesoPlaca: 85, purgaPlaca: 0, moPlacaMin: 10, posPecaMin: 1, embalagens: 1, extras: 0, margemAlvo: '' };
     const campos = camposOrc();
-    v.innerHTML = `<div class="cab-pagina"><div><h1>Orçamento rápido</h1><p>Para responder a um cliente em 1 minuto, antes de criar o pedido. Usa os parâmetros mais recentes.</p></div>
+    v.innerHTML = `<div class="cab-pagina"><h1>Orçamento rápido</h1>
       <button class="btn sec" id="criar">Criar pedido a partir disto</button></div>
       <div class="duas"><form class="painel" id="orc-form" onsubmit="return false"><h3>Dados da peça (do Bambu Studio)</h3>${grupoHTML('', campos, S.orc)}</form><div id="orc-res">${resultadoOrc(S.orc)}</div></div>`;
     const form = $('#orc-form');
@@ -1055,60 +1148,39 @@
   }
 
   // ---------- Materiais e compras ----------
-  const camposMaterial = () => [{ k: 'nome', label: 'Material', tipo: 'text', obrigatorio: 1 }, { k: 'precoRef', label: 'Preço referência (€/kg)', tipo: 'number', ajuda: 'Usado só sem compras registadas' }, { k: 'stockMin', label: 'Stock mínimo alerta (g)', tipo: 'number' }, { k: 'notas', label: 'Notas', tipo: 'text' }];
-  const camposCompra = () => [
-    { k: 'data', label: 'Data', tipo: 'date', obrigatorio: 1 }, { k: 'material', label: 'Material', tipo: 'select', ops: () => S.db.material.map((m) => m.nome) },
-    { k: 'marca', label: 'Marca', tipo: 'text' }, { k: 'cor', label: 'Cor', tipo: 'text' }, { k: 'pesoBobine', label: 'Peso por bobine (g)', tipo: 'number' },
-    { k: 'bobines', label: 'Nº bobines', tipo: 'number' }, { k: 'precoTotal', label: 'Preço total pago (€)', tipo: 'number', ajuda: 'Inclui portes' }, { k: 'fornecedor', label: 'Fornecedor', tipo: 'text' },
-  ];
+  const camposMaterial = () => [{ k: 'nome', label: 'Material', tipo: 'text', obrigatorio: 1 }, { k: 'precoRef', label: 'Preço do filamento (€/kg)', tipo: 'number', ajuda: 'Usado para calcular o custo das peças' }, { k: 'notas', label: 'Notas', tipo: 'text' }];
   const camposDespesa = () => [
     { k: 'data', label: 'Data', tipo: 'date', obrigatorio: 1 }, { k: 'descricao', label: 'Descrição', tipo: 'text', obrigatorio: 1 },
-    { k: 'categoria', label: 'Categoria', tipo: 'select', ops: () => L().categoriasDespesa }, { k: 'tipo', label: 'Tipo', tipo: 'select', ops: () => L().tiposDespesa },
+    { k: 'categoria', label: 'Categoria', tipo: 'datalist', ops: () => L().categoriasDespesa }, { k: 'tipo', label: 'Tipo', tipo: 'select', ops: () => L().tiposDespesa },
     { k: 'valor', label: 'Valor (€)', tipo: 'number' }, { k: 'notas', label: 'Notas', tipo: 'text' },
   ];
   VISTAS.custos = (v) => {
-    const mats = C.materiais(S.db, S.calc, hojeISO());
-    const compras = [...S.db.compra].sort((a, b) => String(b.data).localeCompare(String(a.data)));
+    const mats = C.materiais(S.db, S.calc);
     const despesas = [...S.db.despesa].sort((a, b) => String(b.data).localeCompare(String(a.data)));
     const inv = despesas.filter((d) => d.tipo === 'Investimento').reduce((s, d) => s + C.N(d.valor), 0);
     const op = despesas.filter((d) => d.tipo === 'Despesa operacional').reduce((s, d) => s + C.N(d.valor), 0);
-    const gastoFil = compras.reduce((s, c) => s + C.N(c.precoTotal), 0);
-    const stockKg = mats.reduce((s, m) => s + Math.max(0, C.N(m.stock)), 0) / 1000;
-    const baixos = mats.filter((m) => m.alerta === 'Stock baixo').length;
-    const tagA = (a) => `<span class="tag ${a === 'OK' ? 'ok' : a === 'Stock baixo' ? 'mau' : 'aviso'}">${a}</span>`;
-    v.innerHTML = `<div class="cab-pagina"><div><h1>Materiais e despesas</h1><p>Tudo o que a Esmero gasta: filamento, equipamento e despesas do dia a dia.</p></div>
-      <div class="acoes"><button class="btn ghost" id="nova-compra">+ Compra de filamento</button><button class="btn" id="nova-desp">+ Despesa</button></div></div>
+    v.innerHTML = `<div class="cab-pagina"><h1>Materiais e despesas</h1>
+      <button class="btn" id="nova-desp">+ Despesa</button></div>
       <div class="kpis">
         ${kpi('Investimento total', eur(inv), 'Equipamento (paga-se com a depreciação)', 'escuro')}
         ${kpi('Despesas operacionais', eur(op), 'Saem do lucro (todas as datas)')}
-        ${kpi('Gasto em filamento', eur(gastoFil), `${num(compras.length)} compra(s) registada(s)`)}
-        ${kpi('Filamento em stock', num(stockKg, 2) + ' kg', baixos ? `${baixos} material(is) com stock baixo` : 'Sem alertas de stock', baixos ? 'destaque' : '')}
       </div>
-      <section class="seccao"><div class="cab-pagina" style="margin-bottom:12px"><div><h3>Materiais e stock</h3><p style="margin-top:6px">Stock = comprado − consumido em pedidos vendidos. Com compras registadas, o custo do filamento é a média do que realmente pagaste.</p></div>
+      <section class="seccao"><div class="cab-pagina" style="margin-bottom:12px"><div><h3>Filamentos</h3><p style="margin-top:6px">O €/kg de cada material entra no custo das peças.</p></div>
         <button class="btn ghost" id="novo-mat">+ Material</button></div>
       ${tabela([
-        { t: 'Material', mob: 'titulo', f: (m) => `<b>${esc(m.nome)}</b>` }, { t: 'Comprado', n: 1, f: (m) => num(m.comprado) + ' g' }, { t: 'Gasto', n: 1, f: (m) => eur(m.gasto) },
-        { t: '€/kg médio', n: 1, f: (m) => m.medio === null ? '<span class="muted">sem compras</span>' : num(m.medio, 2) }, { t: '€/kg em uso', n: 1, f: (m) => num(m.emUso, 2) },
-        { t: 'Consumido', n: 1, f: (m) => num(m.consumido) + ' g' }, { t: 'Stock', n: 1, f: (m) => `<b>${num(m.stock)} g</b>` }, { t: 'Alerta', f: (m) => tagA(m.alerta) }, { t: 'Linhas', n: 1, f: (m) => m.linhas },
-      ], mats, { clique: true }).replace('<div class="tabela-wrap">', '<div class="tabela-wrap" id="tab-mats">')}</section>
-      <section class="seccao"><h3 style="margin-bottom:12px">Compras de filamento</h3>${tabela([
-        { t: 'Data', f: (c) => dataPT(c.data) }, { t: 'Material', f: (c) => esc(c.material) }, { t: 'Marca / cor', f: (c) => esc([c.marca, c.cor].filter(Boolean).join(' · ')) },
-        { t: 'Bobines', n: 1, f: (c) => `${num(c.bobines)} × ${num(c.pesoBobine)} g` }, { t: 'Total', n: 1, f: (c) => num(C.N(c.bobines) * C.N(c.pesoBobine)) + ' g' },
-        { t: 'Preço pago', n: 1, f: (c) => eur(c.precoTotal) }, { t: '€/kg', n: 1, f: (c) => { const g = C.N(c.bobines) * C.N(c.pesoBobine); return g ? num(C.N(c.precoTotal) / (g / 1000), 2) : '—'; } },
-        { t: 'Fornecedor', f: (c) => esc(c.fornecedor) },
-      ], compras, { clique: true, vazio: 'Ainda sem compras registadas.' }).replace('<div class="tabela-wrap">', '<div class="tabela-wrap" id="tab-compras">')}</section>
+        { t: 'Material', mob: 'titulo', f: (m) => `<b>${esc(m.nome)}</b>${m.notas ? `<br><span class="muted">${esc(m.notas)}</span>` : ''}` },
+        { t: 'Preço (€/kg)', n: 1, f: (m) => num(m.eurkg, 2) }, { t: 'Usado em', n: 1, f: (m) => `${m.linhas} peça(s)` },
+      ], mats, { clique: true, vazio: 'Ainda sem materiais.' }).replace('<div class="tabela-wrap">', '<div class="tabela-wrap" id="tab-mats">')}</section>
       <section class="seccao"><h3 style="margin-bottom:6px">Investimentos e despesas</h3>
         <p style="margin-bottom:12px">Investimento = equipamento que se paga ao longo do tempo (entra no custo via depreciação). Despesa operacional = sai do lucro do mês.</p>
         ${tabela([
         { t: 'Data', f: (d) => dataPT(d.data) }, { t: 'Descrição', mob: 'titulo', f: (d) => `<b>${esc(d.descricao)}</b>${d.notas ? `<br><span class="muted">${esc(d.notas)}</span>` : ''}` },
         { t: 'Categoria', f: (d) => esc(d.categoria) }, { t: 'Tipo', f: (d) => `<span class="tag ${d.tipo === 'Investimento' ? 'escuro' : 'neutro'}">${esc(d.tipo)}</span>` }, { t: 'Valor', n: 1, f: (d) => eur(d.valor) },
       ], despesas, { clique: true, vazio: 'Sem despesas registadas.' }).replace('<div class="tabela-wrap">', '<div class="tabela-wrap" id="tab-desp">')}</section>`;
-    const t1 = $('#tab-mats'), t2 = $('#tab-compras'), t3 = $('#tab-desp');
+    const t1 = $('#tab-mats'), t3 = $('#tab-desp');
     if (t1) ligarCliques(t1, mats, (m) => editarRegisto({ tipo: 'material', titulo: m.nome, campos: camposMaterial(), rec: S.db.material.find((x) => x.id === m.id), descricao: `o material "${m.nome}"` }));
-    if (t2) ligarCliques(t2, compras, (c) => editarRegisto({ tipo: 'compra', titulo: 'Compra de filamento', campos: camposCompra(), rec: c, descricao: 'esta compra' }));
     if (t3) ligarCliques(t3, despesas, (d) => editarRegisto({ tipo: 'despesa', titulo: d.descricao, campos: camposDespesa(), rec: d, descricao: `a despesa "${d.descricao}"` }));
-    $('#novo-mat').onclick = () => editarRegisto({ tipo: 'material', titulo: 'Novo material', novo: 1, campos: camposMaterial(), rec: { id: store.novoId('M'), precoRef: 18, stockMin: 350 } });
-    $('#nova-compra').onclick = () => editarRegisto({ tipo: 'compra', titulo: 'Nova compra de filamento', novo: 1, campos: camposCompra(), rec: { id: store.novoId('F'), data: hojeISO(), material: (S.db.material[0] || {}).nome, pesoBobine: 1000, bobines: 1 } });
+    $('#novo-mat').onclick = () => editarRegisto({ tipo: 'material', titulo: 'Novo material', novo: 1, campos: camposMaterial(), rec: { id: store.novoId('M'), precoRef: 18 } });
     $('#nova-desp').onclick = () => editarRegisto({ tipo: 'despesa', titulo: 'Nova despesa', novo: 1, campos: camposDespesa(), rec: { id: store.novoId('D'), data: hojeISO(), tipo: 'Despesa operacional', categoria: 'Outros' } });
   };
 
@@ -1125,11 +1197,10 @@
     { k: 'nome', label: 'Canal', tipo: 'text', obrigatorio: 1 }, { k: 'comissao', label: 'Comissão (% s/ preço s/ IVA)', tipo: 'pct' },
     { k: 'taxaFixa', label: 'Taxa fixa por pedido (€)', tipo: 'number' }, { k: 'margem', label: 'Margem alvo padrão (%)', tipo: 'pct' }, { k: 'notas', label: 'Notas', tipo: 'text', largo: 1 },
   ];
-  const NOMES_LISTAS = { pago: 'Pago?', origens: 'Origem do cliente', categorias: 'Categorias de peça', tiposCliente: 'Tipos de cliente', tiposDespesa: 'Tipos de despesa', categoriasDespesa: 'Categorias de despesa' };
 
   VISTAS.definicoes = (v) => {
     const params = [...S.db.parametro].sort((a, b) => String(b.desde).localeCompare(String(a.desde)));
-    v.innerHTML = `<div class="cab-pagina"><div><h1>Definições</h1><p>Parâmetros de custo, canais de venda, listas e cópias de segurança.</p></div></div>
+    v.innerHTML = `<div class="cab-pagina"><h1>Definições</h1></div>
       <section><div class="cab-pagina" style="margin-bottom:12px"><div><h3>Parâmetros de custo — histórico datado</h3>
         <p style="margin-top:6px">Para mudar um valor não alteres uma linha antiga: acrescenta uma nova com a data a partir da qual conta. Cada pedido usa a linha mais recente com data ≤ data do pedido.</p></div>
         <button class="btn" id="novo-param">+ Nova linha de parâmetros</button></div>
@@ -1145,61 +1216,21 @@
           { t: 'Canal', mob: 'titulo', f: (c) => `<b>${esc(c.nome)}</b>` }, { t: 'Comissão', n: 1, f: (c) => pct(c.comissao, 1) }, { t: 'Taxa fixa', n: 1, f: (c) => eur(c.taxaFixa) },
           { t: 'Margem padrão', n: 1, f: (c) => pct(c.margem) }, { t: 'Notas', f: (c) => `<span class="muted">${esc(c.notas)}</span>` },
         ], S.db.canal, { clique: true })}</section>
-      <section class="seccao"><div class="cab-pagina" style="margin-bottom:12px"><div><h3>Listas de escolha</h3><p style="margin-top:6px">Um valor por linha. Usadas nos menus dos formulários.</p></div>
-        <button class="btn ghost" id="ed-listas">Editar listas</button></div>
-        <div class="kpis">${Object.entries(NOMES_LISTAS).map(([k, n]) => `<div class="kpi" style="min-height:0"><span class="rot">${n}</span><span class="sub" style="margin-top:4px;color:var(--body)">${esc((L()[k] || []).join(' · '))}</span></div>`).join('')}</div></section>
       <section class="seccao"><h3 style="margin-bottom:12px">Acompanhamento de encomendas (clientes)</h3>
         <div class="painel"><p style="margin-bottom:16px">Cada pedido recebe um código <b>ESM-XXXX-XXXX</b>. O cliente abre a página pública, sem conta, e vê o estado que definires no pedido.
         ${S.trackingOk ? `Há <b>${S.tracking.size}</b> código(s) criado(s).` : S.trackingErro === 'sem-tabela' ? '<br><b>Ainda não ativado:</b> corre <code>supabase/tracking.sql</code> no SQL Editor do Supabase.' : '<br>Indisponível de momento.'}</p>
         <div class="acoes"><a class="btn sec" href="acompanhar/" target="_blank" rel="noopener">Abrir página dos clientes</a>
           <button class="btn ghost" id="copiar-pub">Copiar link da página</button></div></div></section>
-      <section class="seccao"><h3 style="margin-bottom:12px">Dados e cópias de segurança</h3>
-        <div class="painel"><p style="margin-bottom:16px">${S.modo === 'local'
+      <section class="seccao"><h3 style="margin-bottom:12px">Ligação</h3>
+        <div class="painel"><p>${S.modo === 'local'
           ? '<b>Modo local:</b> os dados estão guardados só neste browser. Para partilhar com outra pessoa, liga o Supabase (instruções no LEIA-ME.md).'
-          : '<b>Ligado ao Supabase:</b> as alterações ficam guardadas online e aparecem em tempo real para quem tiver acesso.'}</p>
-        <div class="acoes"><button class="btn sec" id="exp">Exportar cópia (JSON)</button><button class="btn ghost" id="imp">Importar cópia (JSON)</button>
-          <button class="btn ghost" id="csv2">Exportar pedidos (CSV)</button>${store.temSeed() ? '<button class="btn perigo" id="repor">Repor dados do Excel</button>' : ''}</div>
-        <input type="file" id="imp-file" accept="application/json,.json" hidden></div></section>`;
+          : '<b>Ligado ao Supabase:</b> as alterações ficam guardadas online e aparecem em tempo real para quem tiver acesso.'}</p></div></section>`;
     const [tp, tc] = $$('table', v);
     ligarCliques(tp, params, (p) => editarRegisto({ tipo: 'parametro', titulo: 'Parâmetros desde ' + dataPT(p.desde), campos: camposParam(), rec: p, descricao: 'esta linha de parâmetros' }));
     ligarCliques(tc, S.db.canal, (c) => editarRegisto({ tipo: 'canal', titulo: c.nome, campos: camposCanal(), rec: c, descricao: `o canal "${c.nome}"` }));
     $('#novo-param').onclick = () => { const ult = params[0] || {}; editarRegisto({ tipo: 'parametro', titulo: 'Nova linha de parâmetros', novo: 1, campos: camposParam(), rec: { ...ult, id: store.novoId('A'), desde: hojeISO() } }); };
     $('#novo-canal').onclick = () => editarRegisto({ tipo: 'canal', titulo: 'Novo canal', novo: 1, campos: camposCanal(), rec: { id: store.novoId('K'), comissao: 0, taxaFixa: 0, margem: 0.3 } });
-    $('#ed-listas').onclick = () => {
-      const rec = { ...(S.db._listasRec?.[0] || { id: 'listas' }) };
-      const form = abrirModal({
-        titulo: 'Listas de escolha', subtitulo: 'Um valor por linha.',
-        corpo: `<div class="grelha">${Object.entries(NOMES_LISTAS).map(([k, n]) => `<div class="campo"><label>${n}</label><textarea name="${k}" rows="6" style="min-height:150px">${esc((rec[k] || []).join('\n'))}</textarea></div>`).join('')}</div>`,
-        rodape: '<button class="btn" data-a="guardar">Guardar</button>',
-      });
-      $('[data-a="guardar"]', form).onclick = async () => {
-        for (const k of Object.keys(NOMES_LISTAS)) rec[k] = $(`[name="${k}"]`, form).value.split('\n').map((s) => s.trim()).filter(Boolean);
-        if (await guardar('listas', rec)) fecharModal();
-      };
-    };
-    $('#exp').onclick = () => {
-      const dados = {};
-      for (const t of store.TIPOS) dados[t] = t === 'listas' ? (S.db._listasRec || []) : S.db[t];
-      descarregar(JSON.stringify(dados, null, 1), `esmero-copia-${hojeISO()}.json`, 'application/json');
-    };
-    $('#csv2').onclick = exportarCSV;
     $('#copiar-pub').onclick = () => copiarTexto(new URL('acompanhar/', location.href.replace(/#.*$/, '')).href);
-    $('#imp').onclick = () => $('#imp-file').click();
-    $('#imp-file').onchange = async (e) => {
-      const f = e.target.files[0];
-      if (!f) return;
-      try {
-        const dados = JSON.parse(await f.text());
-        if (!dados.pedido || !dados.parametro) throw new Error('Ficheiro não reconhecido');
-        if (!confirm(`Importar ${dados.pedido.length} linhas de pedido e restantes dados? Registos com o mesmo ID serão substituídos.`)) return;
-        await store.importarTudo(dados);
-        await carregar(); render(); toast('Cópia importada');
-      } catch (err) { toast('Erro ao importar: ' + erroAmigavel(err), true); }
-    };
-    if ($('#repor')) $('#repor').onclick = async () => {
-      if (!confirm('Repor os dados originais importados do Excel? Os registos com os mesmos IDs voltam aos valores do Excel (os novos registos mantêm-se).')) return;
-      await store.repor(); await carregar(); render(); toast('Dados do Excel repostos');
-    };
   };
 
   // ---------- Login (modo Supabase) ----------
@@ -1207,7 +1238,7 @@
     $('#app').innerHTML = `<div class="login">
       ${botaoTema()}<div class="arte"><img src="img/logo.png" alt="Esmero 3D Printing"></div>
       <form class="form" id="login-form">
-        <h1>Entrar</h1><p>Gestão da Esmero 3D Printing. Só contas autorizadas.</p>
+        <h1>Entrar</h1><p class="muted">Só contas autorizadas.</p>
         <div class="campo"><label for="email">Email</label><input id="email" type="email" autocomplete="username" required></div>
         <div class="campo"><label for="pw">Palavra-passe</label><input id="pw" type="password" autocomplete="current-password" required></div>
         <div class="erro" id="erro">${msg ? esc(msg) : ''}</div>
@@ -1265,8 +1296,7 @@
       if (store.temSeed()) {
         if (confirm('A base de dados está vazia. Importar agora os dados do Excel (pedidos, clientes, parâmetros…)?')) { await store.repor(); await carregar(); }
       } else {
-        location.hash = '#definicoes';
-        setTimeout(() => toast('Base de dados vazia: usa "Importar cópia (JSON)" com o ficheiro esmero-dados-excel.json'), 300);
+        setTimeout(() => toast('Ainda não há dados. Começa por criar um pedido.'), 300);
       }
     }
     render();
@@ -1280,7 +1310,7 @@
     store.aoMudar(() => {
       clearTimeout(t);
       t = setTimeout(async () => { if (S.modalAberto) { S.recarregarPendente = true; return; } await carregar(); render(); }, 400);
-    }, { tracking: S.trackingOk });
+    }, { tracking: S.trackingOk, mensagens: S.mensagensOk });
   }
 
   // ---------- Arranque ----------

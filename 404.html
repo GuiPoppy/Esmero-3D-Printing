@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Página não encontrada — Esmero 3D Printing</title>
   <meta name="robots" content="noindex">
-  <meta name="theme-color" content="#FAF8F3">
+  <meta name="theme-color" content="#F7F4EC">
   <script>
     // O GitHub Pages mostra esta página em qualquer endereço inexistente (até em subpastas),
     // por isso os caminhos partem sempre da raiz do site.
@@ -17,7 +17,7 @@
       try { t = localStorage.getItem('esmero-tema'); } catch (e) {}
       if (t !== 'claro' && t !== 'escuro') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'escuro' : 'claro';
       document.documentElement.dataset.tema = t;
-      document.querySelector('meta[name=theme-color]').content = t === 'escuro' ? '#1C1712' : '#FAF8F3';
+      document.querySelector('meta[name=theme-color]').content = t === 'escuro' ? '#16120E' : '#F7F4EC';
     })();
   </script>
   <link rel="icon" type="image/png" href="img/icon-192.png">
@@ -34,7 +34,7 @@
     .nf h1 { font-size: 30px; margin: 16px 0 8px; }
     .nf p { max-width: 46ch; }
     .nf-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 32px; }
-    .nf-ajuda { margin-top: 40px; padding: 20px; background: var(--surface-2); }
+    .nf-ajuda { margin-top: 40px; padding: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); }
     .nf-ajuda b { color: var(--ink); }
     @media (max-width: 560px) {
       .nf { padding: 40px 16px; }

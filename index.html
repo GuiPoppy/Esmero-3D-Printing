@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Esmero 3D Printing — Gestão</title>
   <meta name="robots" content="noindex, nofollow">
-  <meta name="theme-color" content="#FAF8F3">
+  <meta name="theme-color" content="#F7F4EC">
   <script>
     // Aplica o tema antes de desenhar a página (evita piscar). Sem escolha guardada, segue o sistema.
     (function () {
@@ -13,7 +13,7 @@
       try { t = localStorage.getItem('esmero-tema'); } catch (e) {}
       if (t !== 'claro' && t !== 'escuro') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'escuro' : 'claro';
       document.documentElement.dataset.tema = t;
-      document.querySelector('meta[name=theme-color]').content = t === 'escuro' ? '#1C1712' : '#FAF8F3';
+      document.querySelector('meta[name=theme-color]').content = t === 'escuro' ? '#16120E' : '#F7F4EC';
     })();
   </script>
   <link rel="icon" type="image/png" href="img/icon-192.png">
@@ -26,7 +26,7 @@
     /* Ecrã de carregamento: só aparece se a app demorar mais de ~0,35 s a abrir */
     #splash { position: fixed; inset: 0; z-index: 1000; background: #EDE9DD; display: flex; flex-direction: column;
       align-items: center; justify-content: center; gap: 24px; opacity: 0; animation: splash-in .3s ease .35s forwards; transition: opacity .3s ease; }
-    #splash img { width: min(56vw, 300px); height: auto; animation: splash-pulse 1.8s ease-in-out infinite; }
+    #splash img { width: min(56vw, 300px); height: auto; }
     #splash .barra { width: 160px; height: 3px; background: rgba(131,100,53,.2); overflow: hidden; }
     #splash .barra::after { content: ""; display: block; width: 40%; height: 100%; background: #836435; animation: splash-load 1.1s ease-in-out infinite; }
     #splash.fora { opacity: 0 !important; animation: none; pointer-events: none; }

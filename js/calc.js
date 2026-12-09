@@ -30,15 +30,8 @@
   }
 
   // €/kg do filamento: média das compras desse material até à data; senão preço de referência.
-  function eurKg(db, material, data) {
-    const ate = data || '2100-01-01';
-    let euros = 0, gramas = 0;
-    for (const c of db.compra) {
-      if (c.material !== material || String(c.data) > ate) continue;
-      euros += N(c.precoTotal);
-      gramas += N(c.pesoBobine) * N(c.bobines);
-    }
-    if (gramas > 0) return euros / (gramas / 1000);
+  // Preço do filamento: o €/kg indicado em Materiais
+  function eurKg(db, material) {
     const m = db.material.find((x) => x.nome === material);
     return m ? N(m.precoRef) : 0;
   }
@@ -75,7 +68,8 @@
       const propostoSem = Math.max(N(p.precoMinimo), (custo + taxaFixa) / Math.max(0.05, 1 - margem - N(canal.comissao)));
       const iva = N(p.iva);
       const propostoCom = N(p.arredondar) > 0 ? ceilingTo(propostoSem * (1 + iva), N(p.arredondar)) : propostoSem * (1 + iva);
-      const final = vazio(l.precoFinal) ? propostoCom : N(l.precoFinal);
+      // Preço: por peça (preferido) → total; senão o total antigo; senão o sugerido
+      const final = !vazio(l.precoPeca) ? N(l.precoPeca) * qtd : vazio(l.precoFinal) ? propostoCom : N(l.precoFinal);
       const receita = final / (1 + iva);
       const comissoes = receita * N(canal.comissao) + (receita > 0 && primeira ? N(canal.taxaFixa) : 0);
       const lucro = receita - comissoes - custo;
@@ -90,7 +84,7 @@
         c: {
           eurkg, placas, horas, filG, kwh, cFil, cEn, cDesg, cFalhas, moH, cMO, cEmb, extras, custo,
           custoPeca: qtd ? custo / qtd : 0, margem, propostoSem, propostoCom,
-          propostoPeca: qtd ? propostoCom / qtd : 0, final, receita, iva: final - receita, comissoes, lucro,
+          propostoPeca: qtd ? propostoCom / qtd : 0, final, finalPeca: qtd ? final / qtd : 0, receita, iva: final - receita, comissoes, lucro,
           margemReal: receita ? lucro / receita : 0, lucroHora: horas ? lucro / horas : 0,
           recebido, pctPago, falta, situacao, venda, primeira,
           mes: l.data ? String(l.data).slice(0, 7) : '',
@@ -164,7 +158,7 @@
       recebido, faltaReceber: S((l) => l.c.falta), pctRecebido: receitaCom ? recebido / receitaCom : 0, ivaEntregar: S((l) => l.c.iva),
       investimento, recuperadoPct, lucroMensal, payback, clientesAtivos, emAberto,
       porCanal: agrupar('canal', db.canal.map((c) => c.nome)),
-      porCategoria: agrupar('categoria', db.listas.categorias || []),
+      porCategoria: agrupar('categoria', [...new Set(db.pedido.map((l) => l.categoria).filter(Boolean))]),
       porMaterial: agrupar('material', db.material.map((m) => m.nome)),
     };
   }
@@ -204,19 +198,8 @@
     };
   }
 
-  function materiais(db, calc, hoje) {
-    return db.material.map((m) => {
-      const compras = db.compra.filter((c) => c.material === m.nome);
-      const comprado = soma(compras, (c) => N(c.pesoBobine) * N(c.bobines));
-      const gasto = soma(compras, (c) => N(c.precoTotal));
-      const usadas = calc.filter((l) => l.c.venda && l.material === m.nome);
-      const consumido = soma(usadas, (l) => l.c.filConsumido);
-      const stock = comprado - consumido;
-      let alerta = 'OK';
-      if (!comprado) alerta = 'Registar compras';
-      else if (stock < N(m.stockMin)) alerta = 'Stock baixo';
-      return { ...m, comprado, gasto, medio: comprado ? gasto / (comprado / 1000) : null, emUso: eurKg(db, m.nome, hoje), consumido, stock, alerta, linhas: usadas.length };
-    });
+  function materiais(db, calc) {
+    return db.material.map((m) => ({ ...m, eurkg: N(m.precoRef), linhas: calc.filter((l) => l.material === m.nome).length }));
   }
 
   function clientes(db, calc) {
