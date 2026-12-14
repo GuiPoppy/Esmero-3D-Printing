@@ -65,7 +65,7 @@ Os dados ficam no Supabase. A app já não tem importar/exportar cópia: se for 
 
 ### 6. Manter o Supabase ativo
 No GitHub, vai a **Settings → Secrets and variables → Actions → New repository secret** e cria dois segredos:
-- `SUPABASE_URL`: o Project URL
+- `SUPABASE_URL`: o Project URL (opcional: sem secrets, usa o que está em `js/config.js`)
 - `SUPABASE_ANON_KEY`: a Publishable key (`sb_publishable_…`)
 
 Para testar, vai a **Actions → Manter Supabase ativo → Run workflow**.
